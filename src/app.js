@@ -21,7 +21,7 @@ const { remindMember } = require('./reminders');
 const {
   createLimiter, limit, requestLogger, securityHeaders,
 } = require('./security');
-const { t, LANGS } = require('./i18n');
+const { t } = require('./i18n');
 const legal = require('./legal');
 const V = require('./views');
 
@@ -57,10 +57,9 @@ function createApp({
     maxAge: 30 * 24 * 3600 * 1000,
   }));
 
-  // Page language: chosen with the footer switch, else the browser's language.
+  // The app is in English only.
   app.use((req, res, next) => {
-    const chosen = req.session.lang;
-    req.L = LANGS.includes(chosen) ? chosen : /^hi\b/i.test(req.get('Accept-Language') || '') ? 'hi' : 'en';
+    req.L = 'en';
     next();
   });
 
@@ -125,7 +124,7 @@ function createApp({
     if (!m) render(req, res, '', V.errorPage(req.L, 404), 404);
     return m;
   };
-  const hiEn = (req, hi, en) => (req.L === 'hi' ? hi : en);
+  const hiEn = (req, hi, en) => en; // English only (kept so messages stay in one place)
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -135,8 +134,8 @@ function createApp({
   const withUpload = (req, res, next) => upload(req, res, (e) => {
     if (e) {
       flash(req, e.code === 'LIMIT_FILE_SIZE'
-        ? hiEn(req, 'फ़ोटो बहुत बड़ी है (ज़्यादा से ज़्यादा 12 MB)।', 'That photo is too big (12 MB max).')
-        : hiEn(req, 'फ़ोटो अपलोड नहीं हो सकी।', 'The photo could not be uploaded.'), 'error');
+        ? hiEn(req, '', 'That photo is too big (12 MB max).')
+        : hiEn(req, '', 'The photo could not be uploaded.'), 'error');
       return res.redirect('/members');
     }
     return next();
@@ -161,15 +160,7 @@ function createApp({
 
   app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing(req.L))));
 
-  app.get('/lang/:l', (req, res) => {
-    if (LANGS.includes(req.params.l)) req.session.lang = req.params.l;
-    let back = '/';
-    try {
-      const ref = new URL(req.get('Referer') || '', `http://${req.get('host')}`);
-      if (ref.host === req.get('host') && !ref.pathname.startsWith('/lang/')) back = ref.pathname + ref.search;
-    } catch { /* keep '/' */ }
-    res.redirect(back);
-  });
+  app.get('/lang/:l', (req, res) => res.redirect('/')); // old language switch links
 
   app.get('/terms', (req, res) => render(req, res, t(req.L, 'footer_terms'), V.legalPage({ title: 'Terms of Service', body: legal.terms() })));
   app.get('/privacy', (req, res) => render(req, res, t(req.L, 'footer_privacy'), V.legalPage({ title: 'Privacy Policy', body: legal.privacy() })));
@@ -202,7 +193,7 @@ function createApp({
     const hash = await bcrypt.hash(pw, 11);
     const gymId = tx(db, () => {
       const r = db.prepare('INSERT INTO gyms (name, city, owner_name, owner_phone, email, password_hash, lang) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash, L);
+        .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash, 'en');
       const id = Number(r.lastInsertRowid);
       const ins = db.prepare('INSERT INTO plans (gym_id, name, months, price) VALUES (?, ?, ?, ?)');
       DEFAULT_PLANS.forEach((p) => ins.run(id, p.name, p.months, p.price));
@@ -231,9 +222,7 @@ function createApp({
   });
 
   app.post('/logout', (req, res) => {
-    const { lang } = req.session;
     req.session = null;
-    if (lang) req.session = { lang };
     res.redirect('/');
   });
 
@@ -252,10 +241,10 @@ function createApp({
       const link = `${base}/reset/${token}`;
       await mailer.send({
         to: gym.email,
-        subject: hiEn(req, 'अपना पासवर्ड रीसेट करें', 'Reset your password'),
+        subject: hiEn(req, '', 'Reset your password'),
         text: hiEn(
           req,
-          `नमस्ते ${gym.owner_name},\n\nनया पासवर्ड सेट करने के लिए यह लिंक खोलें (1 घंटे तक चलेगा):\n${link}\n\nअगर आपने यह नहीं माँगा, तो इस ईमेल को अनदेखा करें।`,
+          '',
           `Hi ${gym.owner_name},\n\nOpen this link to set a new password (it works for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,
         ),
       });
@@ -395,7 +384,7 @@ function createApp({
     else if (!isDate(b.join_date)) error = t(L, 'err_required', { field: t(L, 'join_date') });
     else if (!plan) error = t(L, 'err_required', { field: t(L, 'plan') });
     else if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ?').get(gym.id, phone)) {
-      error = hiEn(req, 'इस नंबर से पहले से एक मेंबर है।', 'A member with this number already exists.');
+      error = hiEn(req, '', 'A member with this number already exists.');
     }
     const fail = (e) => render(req, res, t(L, 'add_title'), V.memberForm({
       L, csrf: req.session.csrf, plans, values, error: e, today: today(),
@@ -407,7 +396,7 @@ function createApp({
       try {
         photo = await savePhoto(dataDir, gym.id, req.file.buffer);
       } catch {
-        return fail(hiEn(req, 'यह फ़ाइल फ़ोटो नहीं लग रही। दूसरी फ़ोटो चुनें।', 'That file is not a photo we can read. Try another one.'));
+        return fail(hiEn(req, '', 'That file is not a photo we can read. Try another one.'));
       }
     }
     const fee = b.fee === '' || b.fee === undefined ? plan.price : Math.min(1000000, Math.max(0, Math.round(Number(b.fee) || 0)));
@@ -415,7 +404,7 @@ function createApp({
       name, phone, photo, join_date: b.join_date, plan_id: plan.id, plan_months: plan.months, fee,
       end_date: planEnd(b.join_date, plan.months), notes: String(b.notes || '').trim().slice(0, 500),
     });
-    flash(req, hiEn(req, `${name} जोड़ दिए गए।`, `${name} added.`));
+    flash(req, hiEn(req, '', `${name} added.`));
     return res.redirect(`/members/${id}`);
   });
 
@@ -449,7 +438,7 @@ function createApp({
     else if (!phone) error = t(L, 'err_phone');
     else if (!isDate(b.end_date)) error = t(L, 'err_required', { field: t(L, 'valid_till_label') });
     else if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ? AND id != ?').get(req.gym.id, phone, m.id)) {
-      error = hiEn(req, 'यह नंबर किसी और मेंबर का है।', 'Another member already has this number.');
+      error = hiEn(req, '', 'Another member already has this number.');
     }
     if (error) {
       return render(req, res, m.name, V.memberForm({
@@ -462,12 +451,12 @@ function createApp({
         photo = await savePhoto(dataDir, req.gym.id, req.file.buffer);
         if (m.photo) deletePhoto(dataDir, req.gym.id, m.photo);
       } catch {
-        flash(req, hiEn(req, 'यह फ़ाइल फ़ोटो नहीं लग रही, पुरानी फ़ोटो रखी गई।', 'That file is not a photo we can read, so the old photo was kept.'), 'error');
+        flash(req, hiEn(req, '', 'That file is not a photo we can read, so the old photo was kept.'), 'error');
       }
     }
     db.prepare('UPDATE members SET name = ?, phone = ?, end_date = ?, notes = ?, photo = ? WHERE id = ? AND gym_id = ?')
       .run(name, phone, b.end_date, String(b.notes || '').trim().slice(0, 500), photo, m.id, req.gym.id);
-    if (!req.session.flash) flash(req, hiEn(req, 'सेव हो गया।', 'Saved.'));
+    if (!req.session.flash) flash(req, hiEn(req, '', 'Saved.'));
     return res.redirect(`/members/${m.id}`);
   });
 
@@ -476,7 +465,7 @@ function createApp({
     if (!m) return;
     db.prepare('DELETE FROM members WHERE id = ? AND gym_id = ?').run(m.id, req.gym.id);
     if (m.photo) deletePhoto(dataDir, req.gym.id, m.photo);
-    flash(req, hiEn(req, `${m.name} हटा दिए गए।`, `${m.name} deleted.`));
+    flash(req, hiEn(req, '', `${m.name} deleted.`));
     res.redirect('/members');
   });
 
@@ -484,7 +473,7 @@ function createApp({
     const m = memberOr404(req, res);
     if (!m) return;
     if (pauseMember(db, m, today())) {
-      flash(req, hiEn(req, `${m.name} की मेंबरशिप रोक दी गई। फिर शुरू करने पर दिन जुड़ जाएँगे।`, `${m.name}'s membership is paused. Their days are saved until you resume it.`));
+      flash(req, hiEn(req, '', `${m.name}'s membership is paused. Their days are saved until you resume it.`));
     }
     res.redirect(`/members/${m.id}`);
   });
@@ -494,7 +483,7 @@ function createApp({
     if (!m) return;
     const days = resumeMember(db, m, today());
     if (days !== null) {
-      flash(req, hiEn(req, `${m.name} की मेंबरशिप फिर शुरू। ${days} दिन जोड़े गए।`, `${m.name}'s membership is running again. ${days} paused day${days === 1 ? ' was' : 's were'} added.`));
+      flash(req, hiEn(req, '', `${m.name}'s membership is running again. ${days} paused day${days === 1 ? ' was' : 's were'} added.`));
     }
     res.redirect(`/members/${m.id}`);
   });
@@ -503,7 +492,7 @@ function createApp({
     const m = memberOr404(req, res);
     if (!m) return;
     if (m.status === 'paused') {
-      flash(req, hiEn(req, 'रिन्यू से पहले मेंबरशिप फिर शुरू करें।', 'Resume the membership before renewing it.'), 'error');
+      flash(req, hiEn(req, '', 'Resume the membership before renewing it.'), 'error');
       return res.redirect(`/members/${m.id}`);
     }
     const plan = plansOf(req.gym.id).find((p) => String(p.id) === String(req.body.plan_id));
@@ -511,7 +500,7 @@ function createApp({
     const amount = req.body.amount === '' || req.body.amount === undefined
       ? (plan ? plan.price : m.fee) : Math.min(1000000, Math.max(0, Math.round(Number(req.body.amount) || 0)));
     const end = renewMember(db, m, today(), { months, amount, planId: plan && plan.id });
-    flash(req, hiEn(req, `रिन्यू हो गया। ${fmtDate(end)} तक।`, `Renewed. Valid till ${fmtDate(end)}.`));
+    flash(req, hiEn(req, '', `Renewed. Valid till ${fmtDate(end)}.`));
     return res.redirect(`/members/${m.id}`);
   });
 
@@ -520,8 +509,8 @@ function createApp({
     if (!m) return;
     const r = await remindMember(db, wa, req.gym, m, today());
     flash(req, r.status === 'failed' ? `WhatsApp: ${r.error}`
-      : r.status === 'sent' ? hiEn(req, 'रिमाइंडर भेजा गया।', 'Reminder sent.')
-        : hiEn(req, 'टेस्ट मोड: रिमाइंडर मैसेज पेज पर सेव हुआ।', 'Test mode: the reminder was saved on the Messages page.'), r.status === 'failed' ? 'error' : 'ok');
+      : r.status === 'sent' ? hiEn(req, '', 'Reminder sent.')
+        : hiEn(req, '', 'Test mode: the reminder was saved on the Messages page.'), r.status === 'failed' ? 'error' : 'ok');
     res.redirect(`/members/${m.id}`);
   });
 
@@ -529,10 +518,7 @@ function createApp({
     const m = memberOr404(req, res);
     if (!m) return;
     const r = checkIn(db, m, today());
-    const msg = req.L === 'hi' ? {
-      ok: `${m.name} की हाज़िरी लगी।`, already: `${m.name} की हाज़िरी आज पहले ही लग चुकी है।`,
-      expired: `${m.name} की मेंबरशिप खत्म हो गई है। पहले रिन्यू करें।`, paused: `${m.name} की मेंबरशिप रुकी हुई है।`,
-    }[r] : {
+    const msg = {
       ok: `${m.name} checked in.`, already: `${m.name} already checked in today.`,
       expired: `${m.name}'s membership has expired. Renew it first.`, paused: `${m.name}'s membership is paused.`,
     }[r];
@@ -593,14 +579,14 @@ function createApp({
     (async () => {
       for (const m of people) {
         await sendAndLog(db, wa, {
-          gymId: gym.id, memberId: m.id, to: m.phone, kind: 'broadcast', lang: gym.lang,
+          gymId: gym.id, memberId: m.id, to: m.phone, kind: 'broadcast', lang: 'en',
           text: `${gym.name}: ${message}`, params: [gym.name, message],
         });
         if (wa.live) await new Promise((r) => { setTimeout(r, 250); });
       }
       logger.log(`[broadcast] gym ${gym.id}: ${people.length} messages`);
     })().catch((e) => logger.error('[broadcast] failed', e));
-    flash(req, hiEn(req, `${people.length} मेंबर को भेजा जा रहा है। मैसेज पेज पर देखें।`, `Sending to ${people.length} member${people.length === 1 ? '' : 's'}. You can follow it on the Messages page.`));
+    flash(req, hiEn(req, '', `Sending to ${people.length} member${people.length === 1 ? '' : 's'}. You can follow it on the Messages page.`));
     return res.redirect('/messages');
   });
 
@@ -622,13 +608,13 @@ function createApp({
     const phone = normalizePhone(b.owner_phone);
     const days = Math.round(Number(b.reminder_days));
     if (!String(b.name || '').trim() || !String(b.owner_name || '').trim() || !phone || !(days >= 1 && days <= 15)) {
-      flash(req, hiEn(req, 'कृपया जाँचें: नाम, सही मोबाइल नंबर, और 1 से 15 के बीच रिमाइंडर दिन।', 'Please check: names, a valid mobile number, and reminder days between 1 and 15.'), 'error');
+      flash(req, hiEn(req, '', 'Please check: names, a valid mobile number, and reminder days between 1 and 15.'), 'error');
       return res.redirect('/settings');
     }
     db.prepare('UPDATE gyms SET name = ?, city = ?, address = ?, owner_name = ?, owner_phone = ?, reminder_days = ?, lang = ? WHERE id = ?')
       .run(String(b.name).trim().slice(0, 80), String(b.city || '').trim().slice(0, 60), String(b.address || '').trim().slice(0, 300),
-        String(b.owner_name).trim().slice(0, 60), phone, days, LANGS.includes(b.lang) ? b.lang : 'en', req.gym.id);
-    flash(req, hiEn(req, 'सेटिंग्स सेव हो गईं।', 'Settings saved.'));
+        String(b.owner_name).trim().slice(0, 60), phone, days, 'en', req.gym.id);
+    flash(req, hiEn(req, '', 'Settings saved.'));
     return res.redirect('/settings');
   });
 
@@ -654,7 +640,7 @@ function createApp({
         }
       });
     });
-    flash(req, hiEn(req, 'प्लान सेव हो गए।', 'Plans saved.'));
+    flash(req, hiEn(req, '', 'Plans saved.'));
     res.redirect('/settings#plans');
   });
 
@@ -664,8 +650,8 @@ function createApp({
       text: `Test message from ${req.gym.name}. WhatsApp is connected.`, params: [],
     });
     flash(req, r.status === 'failed' ? `WhatsApp: ${r.error}`
-      : r.status === 'sent' ? hiEn(req, 'टेस्ट मैसेज आपके WhatsApp पर भेजा गया।', 'Test message sent to your WhatsApp.')
-        : hiEn(req, 'टेस्ट मोड: मैसेज, मैसेज पेज पर सेव हुआ, भेजा नहीं गया।', 'Test mode: the message was saved on the Messages page, not sent.'),
+      : r.status === 'sent' ? hiEn(req, '', 'Test message sent to your WhatsApp.')
+        : hiEn(req, '', 'Test mode: the message was saved on the Messages page, not sent.'),
     r.status === 'failed' ? 'error' : 'ok');
     res.redirect('/settings#whatsapp');
   });

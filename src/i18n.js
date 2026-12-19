@@ -1,5 +1,5 @@
 'use strict';
-// English and Hindi text for the app. t(lang, key, vars) falls back to English, then to the key.
+// All text shown in the app. t(lang, key, vars) looks up a key; English is the only language.
 
 const en = {
   brand: 'GymDesk',
@@ -21,7 +21,7 @@ const en = {
   faq_title: 'Questions',
   faq1_q: 'Do I need to install anything?', faq1_a: 'No. It works in the phone browser. You can add it to your home screen like an app.',
   faq2_q: 'Is my members\' data safe?', faq2_a: 'Each gym sees only its own members. Photos are compressed and stored on our server, and backups run every day.',
-  faq3_q: 'Does it work in Hindi?', faq3_a: 'Yes. Switch between Hindi and English at the bottom of any page. Reminders can go out in Hindi too.',
+  faq3_q: 'Which phones does it work on?', faq3_a: 'Any Android phone or iPhone with an up-to-date browser, and on computers too.',
   footer_terms: 'Terms', footer_privacy: 'Privacy', footer_contact: 'Contact',
   // auth
   signup_title: 'Create your gym', gym_name: 'Gym name', city: 'City', your_name: 'Your name',
@@ -75,7 +75,7 @@ const en = {
   st_sent: 'sent', st_failed: 'failed', st_dry_run: 'test mode',
   // settings
   settings_title: 'Settings', gym_details: 'Gym details', address: 'Address', reminder_days: 'Send renewal reminders this many days before a plan ends',
-  msg_lang: 'Language of WhatsApp messages to members', save: 'Save',
+  save: 'Save',
   plans_title: 'Plans', plans_hint: 'Name, months, price in rupees. Clear a plan\'s name to hide it.', new_plan: 'New plan name', save_plans: 'Save plans',
   wa_title: 'WhatsApp', wa_live: 'Live (WhatsApp Business)', wa_test: 'Test mode', wa_live_sub: 'Messages are sent from your WhatsApp Business number.',
   wa_test_sub: 'Messages are saved on the Messages page only, until WhatsApp Business is connected on the server.',
@@ -86,90 +86,10 @@ const en = {
   data_title: 'Your data', data_sub: 'Download your members list any time.',
   // misc
   not_found: 'Page not found', back_home: 'Back to home', server_error: 'Something went wrong. Please try again.',
-  lang_switch: 'हिंदी',
 };
 
-const hi = {
-  nav_home: 'होम', nav_members: 'मेंबर', nav_checkin: 'हाज़िरी', nav_broadcast: 'ब्रॉडकास्ट',
-  nav_messages: 'मैसेज', nav_settings: 'सेटिंग्स', nav_more: 'और', features_title: 'फ़्रंट डेस्क की हर ज़रूरत', logout: 'लॉग आउट', add_member: '+ मेंबर जोड़ें',
-  test_mode_banner: 'WhatsApp टेस्ट मोड में है: मैसेज, मैसेज पेज पर सेव होते हैं पर भेजे नहीं जाते।',
-  state_active: 'चालू', state_ending: 'जल्द खत्म', state_expired: 'खत्म', state_paused: 'रुका हुआ',
-  hero_title: 'अपना जिम फ़ोन से चलाइए',
-  hero_sub: 'फ़ोटो के साथ मेंबर, रिन्यूअल, पॉज़ और रिज़्यूम, हाज़िरी और WhatsApp रिमाइंडर। भारतीय जिम के लिए बना।',
-  cta_create: 'अपना जिम बनाइए', cta_login: 'लॉग इन',
-  f1_t: 'फ़ोटो के साथ मेंबर', f1_d: '30 सेकंड में मेंबर जोड़ें: फ़ोन कैमरे से फ़ोटो, नाम, WhatsApp नंबर, जॉइनिंग डेट और प्लान।',
-  f2_t: 'अपने-आप रिन्यूअल रिमाइंडर', f2_d: 'प्लान खत्म होने से पहले मेंबर को और आपको WhatsApp मैसेज जाता है, ताकि कम लोग रिन्यू करना भूलें।',
-  f3_t: 'पॉज़ और रिज़्यूम', f3_d: 'मेंबर बाहर गया है या चोट लगी है? प्लान पॉज़ करें। लौटने पर दिन वापस जुड़ जाते हैं।',
-  f4_t: 'WhatsApp ब्रॉडकास्ट', f4_d: 'छुट्टी की टाइमिंग, ऑफ़र या नया बैच: एक मैसेज सभी मेंबर को।',
-  f5_t: 'फ़्रंट-डेस्क हाज़िरी', f5_d: 'नाम खोजें और हाज़िरी लगाएँ। जिनका प्लान खत्म है, उन्हें डेस्क पर ही पता चल जाता है।',
-  f6_t: 'कलेक्शन एक नज़र में', f6_d: 'कौन चालू है, किसका प्लान इस हफ़्ते खत्म है, किसने रिन्यू नहीं किया और इस महीने कितना कलेक्शन हुआ।',
-  how_title: '3 स्टेप में शुरू करें', how1: 'जिम का अकाउंट बनाइए', how2: 'प्लान की कीमतें सेट करें', how3: 'फ़ोटो के साथ मेंबर जोड़ें',
-  faq_title: 'सवाल',
-  faq1_q: 'क्या कुछ इंस्टॉल करना होगा?', faq1_a: 'नहीं। यह फ़ोन के ब्राउज़र में चलता है। आप इसे ऐप की तरह होम स्क्रीन पर जोड़ सकते हैं।',
-  faq2_q: 'क्या मेंबर का डेटा सुरक्षित है?', faq2_a: 'हर जिम सिर्फ़ अपने मेंबर देखता है। फ़ोटो छोटी करके हमारे सर्वर पर रखी जाती हैं और रोज़ बैकअप होता है।',
-  faq3_q: 'क्या यह हिंदी में चलता है?', faq3_a: 'हाँ। किसी भी पेज के नीचे हिंदी और English बदलें। रिमाइंडर भी हिंदी में जा सकते हैं।',
-  footer_terms: 'शर्तें', footer_privacy: 'प्राइवेसी', footer_contact: 'संपर्क',
-  signup_title: 'अपना जिम बनाइए', gym_name: 'जिम का नाम', city: 'शहर', your_name: 'आपका नाम',
-  your_whatsapp: 'आपका WhatsApp नंबर', email: 'ईमेल', password: 'पासवर्ड', password_hint: 'कम से कम 8 अक्षर',
-  agree_terms: 'अकाउंट बनाकर आप {terms} और {privacy} से सहमत होते हैं।',
-  have_account: 'पहले से अकाउंट है?', new_here: 'नए हैं?', login_title: 'लॉग इन',
-  forgot_link: 'पासवर्ड भूल गए?', forgot_title: 'पासवर्ड रीसेट करें',
-  forgot_sub: 'अपने अकाउंट का ईमेल डालें। हम नया पासवर्ड सेट करने का लिंक भेजेंगे।',
-  send_link: 'लिंक भेजें', forgot_sent: 'अगर इस ईमेल से अकाउंट है, तो रीसेट लिंक भेज दिया गया है। यह 1 घंटे तक चलेगा।',
-  reset_title: 'नया पासवर्ड सेट करें', new_password: 'नया पासवर्ड', save_password: 'पासवर्ड सेव करें',
-  reset_bad: 'यह लिंक पुराना हो गया है या पहले ही इस्तेमाल हो चुका है। नया लिंक मँगाएँ।',
-  reset_done: 'पासवर्ड बदल गया। नए पासवर्ड से लॉग इन करें।',
-  err_login: 'ईमेल या पासवर्ड गलत है।', err_too_many: 'बहुत ज़्यादा कोशिशें हुईं। कुछ मिनट बाद फिर कोशिश करें।',
-  err_required: 'कृपया {field} भरें।', err_phone: 'कृपया सही 10 अंकों का मोबाइल नंबर डालें।',
-  err_email: 'कृपया सही ईमेल डालें।', err_password: 'पासवर्ड कम से कम 8 अक्षर का होना चाहिए।',
-  err_email_taken: 'इस ईमेल से पहले से अकाउंट है। लॉग इन करके देखें।',
-  err_form_expired: 'फ़ॉर्म पुराना हो गया। पेज रीलोड करके फिर कोशिश करें।',
-  hello: 'नमस्ते, {name}', stat_active: 'चालू', stat_ending: '{n} दिन में खत्म', stat_expired: 'खत्म',
-  stat_paused: 'रुके हुए', stat_checkins: 'आज की हाज़िरी', stat_collected: 'इस महीने का कलेक्शन',
-  ending_title: 'जल्द खत्म होने वाले प्लान', ending_none: 'अगले {n} दिनों में कोई प्लान खत्म नहीं हो रहा।',
-  expired_title: 'खत्म, रिन्यू नहीं हुए', expired_none: 'कोई रिन्यू के लिए बाकी नहीं है।',
-  setup_title: 'अपना जिम तैयार करें', setup1: 'प्लान की कीमतें देखें', setup2: 'पहला मेंबर जोड़ें',
-  setup3: 'खुद को टेस्ट WhatsApp भेजें', setup_done: 'हो गया',
-  members_title: 'मेंबर', search: 'नाम या फ़ोन खोजें', tab_all: 'सभी',
-  members_empty: 'अभी कोई मेंबर नहीं है।', members_empty_cta: 'पहला मेंबर जोड़ें',
-  members_none_match: 'इस खोज से कोई मेंबर नहीं मिला।', export_csv: 'लिस्ट डाउनलोड करें (CSV)',
-  valid_till: '{date} तक ({n} दिन)', valid_till_one: '{date} तक (1 दिन)', days_left_one: '1 दिन बाकी', expired_on: '{date} को खत्म', paused_since: '{date} से रुका हुआ',
-  add_title: 'मेंबर जोड़ें', edit_title: '{name} बदलें', photo: 'फ़ोटो', photo_hint: 'फ़ोन कैमरे से फ़ोटो लें। सेव होने से पहले इसे छोटा कर दिया जाता है।',
-  full_name: 'पूरा नाम', whatsapp_no: 'WhatsApp नंबर', join_date: 'जॉइनिंग डेट', plan: 'प्लान',
-  fee_paid: 'जमा फ़ीस (₹)', fee_hint: 'खाली छोड़ें तो प्लान की कीमत लगेगी', notes: 'नोट', save_changes: 'बदलाव सेव करें',
-  joined: 'जॉइन किया', valid_till_label: 'कब तक', days_left: '{n} दिन बाकी', expired_word: 'खत्म',
-  pause: 'मेंबरशिप रोकें', resume: 'मेंबरशिप फिर शुरू करें', resume_hint: 'फिर शुरू करने पर रुके हुए दिन आखिरी तारीख में जुड़ जाते हैं।',
-  checkin_today: 'आज हाज़िरी लगाएँ', edit: 'बदलें', remind_now: 'रिन्यूअल रिमाइंडर भेजें',
-  renew: 'रिन्यू', amount_received: 'मिली रकम (₹)', plan_price: 'प्लान की कीमत', renew_btn: 'रिन्यू करें और पेमेंट दर्ज करें',
-  renew_from: 'नया प्लान {date} से शुरू होगा।', renew_today: 'नया प्लान आज से शुरू होगा।',
-  payments: 'पेमेंट', no_payments: 'कोई पेमेंट दर्ज नहीं।', last_visits: 'पिछली हाज़िरी', no_visits: 'अभी कोई हाज़िरी नहीं।',
-  delete_member: 'मेंबर हटाएँ', confirm_delete: 'इस मेंबर और उनकी फ़ोटो को हटाएँ? यह वापस नहीं होगा।',
-  months: '{n} महीना', months_pl: '{n} महीने',
-  checkin_title: 'हाज़िरी', checked_in_count: '{n} की हाज़िरी लगी', checkin_btn: 'हाज़िरी', in_word: 'आ गए',
-  broadcast_title: 'WhatsApp ब्रॉडकास्ट', broadcast_sub: 'अपने मेंबर को एक मैसेज भेजें, जैसे छुट्टी की टाइमिंग या नया ऑफ़र।',
-  message: 'मैसेज', send_to: 'किसे भेजें', aud_current: 'चालू मेंबर ({n})', aud_all: 'सभी, खत्म और रुके हुए भी ({n})',
-  aud_expired: 'सिर्फ़ खत्म वाले ({n})', broadcast_prefix: 'हर मैसेज "{gym}:" से शुरू होगा।',
-  test_mode_note: 'टेस्ट मोड चालू है, इसलिए अभी कुछ नहीं भेजा जाएगा।', send_broadcast: 'ब्रॉडकास्ट भेजें',
-  confirm_broadcast: 'यह मैसेज WhatsApp पर भेजें?',
-  messages_title: 'मैसेज', messages_sub: 'इस जिम के आखिरी 200 WhatsApp मैसेज।', messages_none: 'अभी कोई मैसेज नहीं।',
-  kind_broadcast: 'ब्रॉडकास्ट', kind_reminder_member: 'मेंबर को रिमाइंडर', kind_reminder_owner: 'आपको रिमाइंडर', kind_test: 'टेस्ट',
-  st_sent: 'भेजा गया', st_failed: 'नहीं गया', st_dry_run: 'टेस्ट मोड',
-  settings_title: 'सेटिंग्स', gym_details: 'जिम की जानकारी', address: 'पता', reminder_days: 'प्लान खत्म होने से कितने दिन पहले रिमाइंडर जाए',
-  msg_lang: 'मेंबर को WhatsApp मैसेज की भाषा', save: 'सेव करें',
-  plans_title: 'प्लान', plans_hint: 'नाम, महीने, कीमत (₹)। किसी प्लान को छुपाने के लिए उसका नाम खाली करें।', new_plan: 'नए प्लान का नाम', save_plans: 'प्लान सेव करें',
-  wa_title: 'WhatsApp', wa_live: 'चालू (WhatsApp Business)', wa_test: 'टेस्ट मोड', wa_live_sub: 'मैसेज आपके WhatsApp Business नंबर से जाते हैं।',
-  wa_test_sub: 'जब तक सर्वर पर WhatsApp Business नहीं जुड़ता, मैसेज सिर्फ़ मैसेज पेज पर सेव होते हैं।',
-  send_test: 'मुझे टेस्ट मैसेज भेजें',
-  security_title: 'पासवर्ड और लॉग इन', current_password: 'मौजूदा पासवर्ड', change_password: 'पासवर्ड बदलें',
-  logout_all: 'सभी डिवाइस से लॉग आउट', password_changed: 'पासवर्ड बदल गया। बाकी डिवाइस से लॉग आउट कर दिया गया।',
-  err_current_password: 'मौजूदा पासवर्ड गलत है।',
-  data_title: 'आपका डेटा', data_sub: 'मेंबर की लिस्ट कभी भी डाउनलोड करें।',
-  not_found: 'पेज नहीं मिला', back_home: 'होम पर जाएँ', server_error: 'कुछ गड़बड़ हो गई। फिर से कोशिश करें।',
-  lang_switch: 'English',
-};
-
-const DICTS = { en, hi };
-const LANGS = ['en', 'hi'];
+const DICTS = { en };
+const LANGS = ['en'];
 
 function t(lang, key, vars = {}) {
   const s = (DICTS[lang] && DICTS[lang][key]) || en[key] || key;

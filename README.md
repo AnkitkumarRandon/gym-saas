@@ -1,15 +1,15 @@
 # GymDesk: gym management for Indian gyms
 
-A mobile-first web app for gym owners, in English and Hindi:
+A mobile-first web app for gym owners:
 
 - **Sign-up, login, password reset by email**, "log out on all devices", and one account per gym with editable plans.
 - **Members** with photo (phone camera), name, WhatsApp number (+91), joining date, plan and fee. Search, filters, CSV download.
 - **Photos stay on your server's disk** (`DATA_DIR/photos/`), resized to 800 px WebP (about 30 to 80 KB). The original is never stored.
 - **Pause and resume**: paused days are added back to the end date. **Renew** with one tap; payments are recorded.
 - **Check-in** list for the front desk; expired and paused members are blocked.
-- **WhatsApp**: broadcast to members, a renewal reminder to the member and owner before a plan ends (3 days by default), and a "Send renewal reminder" button. Member messages can be in Hindi.
+- **WhatsApp**: broadcast to members, a renewal reminder to the member and owner before a plan ends (3 days by default), and a "Send renewal reminder" button.
 - **Home screen**: set-up checklist, active / ending / expired / paused counts, today's check-ins and this month's collections.
-- **Landing page, Terms and Privacy pages** (starting text, see below), English/Hindi switch, installable to the phone home screen.
+- **Landing page, Terms and Privacy pages** (starting text, see below), installable to the phone home screen.
 - **Admin page** (`/admin`) for the emails in `ADMIN_EMAILS`: every gym, its owner, member count and last login.
 - **Safety**: every gym sees only its own data, CSRF tokens, strict Content-Security-Policy, rate limits on login, sign-up, reset and broadcast, hashed passwords and reset tokens, daily database backups (14 kept), request logs, health check at `/healthz`, database upgrades that run by themselves.
 
@@ -68,7 +68,7 @@ For a real launch, point a domain at the server, add an nginx site that proxies 
 
 1. **Domain and HTTPS**: point a domain (for example a subdomain of your site) at the VPS, then run on the server `curl -fsSL https://raw.githubusercontent.com/AnkitkumarRandon/gym-saas/main/deploy/domain.sh | bash -s your.domain.in`. It adds one nginx site, gets a Let's Encrypt certificate (it asks you to agree to Let's Encrypt's terms), and switches the app to https. `deploy/nginx-site.conf.example` shows the same setup by hand. Until then the app runs on plain http at the server IP, which is fine for demos but not for real gyms.
 2. **Email for password resets**: create a mailbox (for example in Hostinger) and fill the `SMTP_*` lines in `/var/www/gym-saas/.env`. Until then reset links only appear in `pm2 logs gym-saas`.
-3. **WhatsApp Business**: a WhatsApp Business Cloud API number, token and approved templates (English and Hindi), then `WHATSAPP_PROVIDER=cloud`.
+3. **WhatsApp Business**: a WhatsApp Business Cloud API number, token and approved templates, then `WHATSAPP_PROVIDER=cloud`.
 4. **Legal text**: read `/terms` and `/privacy` (in `src/legal.js`), fill `BUSINESS_NAME`, `BUSINESS_ADDRESS`, `CONTACT_EMAIL`, the city and hosting location, ideally with a lawyer's review.
 5. **Your admin access**: put your email in `ADMIN_EMAILS`.
 6. **Payments** (Cashfree subscriptions for gym owners) are not built yet.

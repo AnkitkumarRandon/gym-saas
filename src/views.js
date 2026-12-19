@@ -1,5 +1,5 @@
 'use strict';
-// Server-rendered pages. Every value goes through html`` which escapes it. `L` is the page language ('en' or 'hi').
+// Server-rendered pages. Every value goes through html`` which escapes it. `L` is the page language (always 'en').
 
 const {
   html, raw, fmtDate, fmtDateTime, fmtPhone, inr, addDays,
@@ -25,7 +25,6 @@ function layout({
   L, title, gym, csrf, flash, body, waLive, description, active = '', fab = false,
 }) {
   const tab = (href, key, ic, name) => html`<a href="${href}" class="${active === name ? 'on' : ''}" ${active === name ? raw('aria-current="page"') : ''}>${icon(ic)}<span>${t(L, key)}</span></a>`;
-  const other = L === 'hi' ? 'en' : 'hi';
   return html`<!doctype html>
 <html lang="${L}">
 <head>
@@ -38,15 +37,14 @@ function layout({
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=3">
-<script src="/static/app.js?v=3" defer></script>
+<link rel="stylesheet" href="/static/style.css?v=4">
+<script src="/static/app.js?v=4" defer></script>
 </head>
 <body class="${gym ? 'app' : 'site'}">
 ${raw(ICONS)}
 <header class="top">
   <a class="brand" href="${gym ? '/dashboard' : '/'}">${gym ? gym.name : brandName()}</a>
   <div class="top-actions">
-    <a class="lang" href="/lang/${other}">${t(L, 'lang_switch')}</a>
     ${gym ? '' : html`<a class="btn small chalk" href="/login">${t(L, 'cta_login')}</a>`}
   </div>
 </header>
@@ -411,7 +409,6 @@ function settingsPage({
   L, gym, plans, csrf, waLive, isAdmin,
 }) {
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
-  const sel = (a, b) => (a === b ? raw('selected') : '');
   return html`
   <h1>${t(L, 'nav_more')}</h1>
   <ul class="menu">
@@ -430,9 +427,6 @@ function settingsPage({
     <label>${t(L, 'your_name')}<input name="owner_name" required maxlength="60" value="${gym.owner_name}"></label>
     <label>${t(L, 'your_whatsapp')}<input name="owner_phone" required inputmode="tel" value="${fmtPhone(gym.owner_phone)}"></label>
     <label>${t(L, 'reminder_days')}<input name="reminder_days" type="number" min="1" max="15" required value="${gym.reminder_days}"></label>
-    <label>${t(L, 'msg_lang')}
-      <select name="lang"><option value="en" ${sel(gym.lang, 'en')}>English</option><option value="hi" ${sel(gym.lang, 'hi')}>हिंदी</option></select>
-    </label>
     <button class="btn">${t(L, 'save')}</button>
   </form>
 
