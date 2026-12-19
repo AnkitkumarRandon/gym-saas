@@ -15,9 +15,6 @@
  *   WHATSAPP_TEMPLATE_MEMBER_REMINDER  {{1}} member name, {{2}} gym name, {{3}} end date, {{4}} days left
  *   WHATSAPP_TEMPLATE_OWNER_REMINDER   {{1}} owner name, {{2}} count, {{3}} member list
  *   WHATSAPP_TEMPLATE_BROADCAST        {{1}} gym name, {{2}} message text
- *
- * A gym can choose Hindi for member messages; those templates are sent with language WHATSAPP_TEMPLATE_LANG_HI
- * (default 'hi'), so create a Hindi translation of each template in WhatsApp Manager too.
  */
 
 const TEMPLATE_ENV = {
@@ -62,7 +59,7 @@ function createWhatsApp(cfg = process.env, { fetchImpl = globalThis.fetch, logge
         type: 'template',
         template: {
           name: template,
-          language: { code: lang === 'hi' ? (cfg.WHATSAPP_TEMPLATE_LANG_HI || 'hi') : (cfg.WHATSAPP_TEMPLATE_LANG || 'en') },
+          language: { code: cfg.WHATSAPP_TEMPLATE_LANG || 'en' },
           components: [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: cleanParam(p) })) }],
         },
       }

@@ -94,7 +94,7 @@ test('login is rate limited and wrong passwords are refused', async (t) => {
   assert.equal(res.status, 429);
 });
 
-test('CSV export, language switch, security headers, legal and error pages', async (t) => {
+test('CSV export, English only, security headers, legal and error pages', async (t) => {
   const { db, client, signup } = start(t);
   const c = client();
   await signup(c);
@@ -107,8 +107,10 @@ test('CSV export, language switch, security headers, legal and error pages', asy
   assert.match(csv, /"'=HYPERLINK\(""x""\)"/, 'formula cells are neutralised');
 
   res = await c.go('/lang/hi', { headers: { referer: 'http://evil.example/x' } });
-  assert.equal(res.headers.get('location'), '/', 'never redirects off-site');
-  assert.match(await (await c.go('/dashboard')).text(), /नमस्ते, Ravi/);
+  assert.equal(res.headers.get('location'), '/', 'old language links go home, never off-site');
+  const dash = await (await c.go('/dashboard')).text();
+  assert.match(dash, /Hello, Ravi/);
+  assert.doesNotMatch(dash, /[\u0900-\u097F]/, 'no Hindi text anywhere');
 
   res = await c.go('/terms');
   assert.equal(res.status, 200);

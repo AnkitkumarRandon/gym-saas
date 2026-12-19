@@ -1,14 +1,9 @@
 /* GymDesk. Colours come from Olympic bumper plates: green = active, yellow = ending soon, red = expired, blue = paused. */
 @font-face { font-family: "Teko"; font-weight: 500; font-display: swap; src: url(/static/fonts/teko-latin-500-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+20B9, U+2013-2014, U+2018-201D; }
 @font-face { font-family: "Teko"; font-weight: 600; font-display: swap; src: url(/static/fonts/teko-latin-600-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+20B9, U+2013-2014, U+2018-201D; }
-@font-face { font-family: "Teko"; font-weight: 500; font-display: swap; src: url(/static/fonts/teko-devanagari-500-normal.woff2) format("woff2"); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
-@font-face { font-family: "Teko"; font-weight: 600; font-display: swap; src: url(/static/fonts/teko-devanagari-600-normal.woff2) format("woff2"); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
 @font-face { font-family: "Mukta"; font-weight: 400; font-display: swap; src: url(/static/fonts/mukta-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+20B9, U+2013-2014, U+2018-201D, U+2022; }
 @font-face { font-family: "Mukta"; font-weight: 500; font-display: swap; src: url(/static/fonts/mukta-latin-500-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+20B9, U+2013-2014, U+2018-201D, U+2022; }
 @font-face { font-family: "Mukta"; font-weight: 700; font-display: swap; src: url(/static/fonts/mukta-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+20B9, U+2013-2014, U+2018-201D, U+2022; }
-@font-face { font-family: "Mukta"; font-weight: 400; font-display: swap; src: url(/static/fonts/mukta-devanagari-400-normal.woff2) format("woff2"); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
-@font-face { font-family: "Mukta"; font-weight: 500; font-display: swap; src: url(/static/fonts/mukta-devanagari-500-normal.woff2) format("woff2"); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
-@font-face { font-family: "Mukta"; font-weight: 700; font-display: swap; src: url(/static/fonts/mukta-devanagari-700-normal.woff2) format("woff2"); unicode-range: U+0900-097F, U+200C-200D, U+25CC; }
 
 :root {
   --chalk: #f2f3ef; --chalk-2: #e3e8e2; --line: #d6dcd6; --rubber: #18211e; --rubber-2: #24302b; --iron: #5f6b66;
@@ -45,7 +40,6 @@ p { margin: 0 0 10px; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--rubber); color: var(--chalk); }
 .brand { color: var(--chalk); text-decoration: none; font: 600 1.7rem/1 var(--display); padding-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .top-actions { display: flex; align-items: center; gap: 10px; flex: none; }
-.lang { color: var(--chalk); text-decoration: none; font-size: .95rem; padding: 6px 10px; border: 1px solid #3c4a44; border-radius: 999px; }
 .banner { background: #fff4cc; color: var(--yellow-ink); padding: 8px 16px; font-size: .9rem; text-align: center; }
 
 /* bottom tab bar: thumb reach on phones */

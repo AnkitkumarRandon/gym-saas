@@ -8,14 +8,7 @@ const { sendAndLog } = require('./whatsapp');
 
 function memberText(gym, m, left, today) {
   if (left < 0) {
-    return gym.lang === 'hi'
-      ? `नमस्ते ${m.name}, ${gym.name} में आपकी मेंबरशिप ${fmtDate(m.end_date)} को खत्म हो गई है। ट्रेनिंग फिर शुरू करने के लिए कृपया फ़्रंट डेस्क पर रिन्यू कराएँ।`
-      : `Hi ${m.name}, your ${gym.name} membership ended on ${fmtDate(m.end_date)}. Please renew at the front desk to start training again.`;
-  }
-  if (gym.lang === 'hi') {
-    const when = left === 0 ? 'आज' : left === 1 ? 'कल' : `${left} दिन में`;
-    return `नमस्ते ${m.name}, ${gym.name} में आपकी मेंबरशिप ${when} (${fmtDate(m.end_date)}) खत्म हो रही है। `
-      + 'बिना रुकावट ट्रेनिंग जारी रखने के लिए कृपया फ़्रंट डेस्क पर रिन्यू कराएँ। जिम में मिलते हैं!';
+    return `Hi ${m.name}, your ${gym.name} membership ended on ${fmtDate(m.end_date)}. Please renew at the front desk to start training again.`;
   }
   const when = left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`;
   return `Hi ${m.name}, your ${gym.name} membership ends ${when} (${fmtDate(m.end_date)}). `
@@ -26,7 +19,7 @@ function memberText(gym, m, left, today) {
 async function remindMember(db, wa, gym, m, today = todayIST()) {
   const left = diffDays(today, m.end_date);
   return sendAndLog(db, wa, {
-    gymId: gym.id, memberId: m.id, to: m.phone, kind: 'reminder_member', lang: gym.lang,
+    gymId: gym.id, memberId: m.id, to: m.phone, kind: 'reminder_member', lang: 'en',
     text: memberText(gym, m, left, today), params: [m.name, gym.name, fmtDate(m.end_date), Math.max(0, left)],
   });
 }
