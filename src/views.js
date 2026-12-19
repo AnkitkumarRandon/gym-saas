@@ -9,77 +9,95 @@ const { t, monthsText } = require('./i18n');
 
 const brandName = () => process.env.BRAND_NAME || 'GymDesk';
 
+const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+<symbol id="i-members" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14.5c2.4 0 4 1.5 4.5 4"/></g></symbol>
+<symbol id="i-checkin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></g></symbol>
+<symbol id="i-broadcast" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3.5 10v4h3l8 5V5l-8 5z"/><path d="M18 9.5a3.5 3.5 0 0 1 0 5"/></g></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>`;
+const icon = (name) => raw(`<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`);
+
 function layout({
-  L, title, gym, csrf, flash, body, waLive, description,
+  L, title, gym, csrf, flash, body, waLive, description, active = '', fab = false,
 }) {
-  const nav = gym ? html`
-    <nav class="nav" aria-label="Main">
-      <a href="/dashboard">${t(L, 'nav_home')}</a>
-      <a href="/members">${t(L, 'nav_members')}</a>
-      <a href="/checkin">${t(L, 'nav_checkin')}</a>
-      <a href="/broadcast">${t(L, 'nav_broadcast')}</a>
-      <a href="/messages">${t(L, 'nav_messages')}</a>
-      <a href="/settings">${t(L, 'nav_settings')}</a>
-    </nav>` : '';
+  const tab = (href, key, ic, name) => html`<a href="${href}" class="${active === name ? 'on' : ''}" ${active === name ? raw('aria-current="page"') : ''}>${icon(ic)}<span>${t(L, key)}</span></a>`;
   const other = L === 'hi' ? 'en' : 'hi';
   return html`<!doctype html>
 <html lang="${L}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#18211e">
 <meta name="description" content="${description || t(L, 'hero_sub')}">
 <title>${title ? `${title} · ` : ''}${gym ? gym.name : brandName()}</title>
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/style.css?v=2">
-<script src="/static/app.js?v=2" defer></script>
+<link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=3">
+<script src="/static/app.js?v=3" defer></script>
 </head>
-<body>
+<body class="${gym ? 'app' : 'site'}">
+${raw(ICONS)}
 <header class="top">
   <a class="brand" href="${gym ? '/dashboard' : '/'}">${gym ? gym.name : brandName()}</a>
   <div class="top-actions">
-    ${gym ? html`<a class="btn small light" href="/members/new">${t(L, 'add_member')}</a>
-      <form method="post" action="/logout" class="inline"><input type="hidden" name="_csrf" value="${csrf}"><button class="link light">${t(L, 'logout')}</button></form>`
-    : html`<a class="link light" href="/login">${t(L, 'cta_login')}</a>`}
+    <a class="lang" href="/lang/${other}">${t(L, 'lang_switch')}</a>
+    ${gym ? '' : html`<a class="btn small chalk" href="/login">${t(L, 'cta_login')}</a>`}
   </div>
 </header>
-${nav}
 ${gym && waLive === false ? html`<div class="banner">${t(L, 'test_mode_banner')}</div>` : ''}
 <main>
 ${flash ? html`<div class="flash ${flash.type}" role="status">${flash.text}</div>` : ''}
 ${body}
 </main>
+${gym ? html`
+${fab ? html`<a class="fab" href="/members/new" aria-label="${t(L, 'add_title')}">${icon('plus')}</a>` : ''}
+<nav class="tabbar" aria-label="Main">
+  ${tab('/dashboard', 'nav_home', 'home', 'home')}
+  ${tab('/members', 'nav_members', 'members', 'members')}
+  ${tab('/checkin', 'nav_checkin', 'checkin', 'checkin')}
+  ${tab('/broadcast', 'nav_broadcast', 'broadcast', 'broadcast')}
+  ${tab('/settings', 'nav_more', 'more', 'more')}
+</nav>` : html`
 <footer class="foot">
-  <a href="/lang/${other}">${t(L, 'lang_switch')}</a>
   <a href="/terms">${t(L, 'footer_terms')}</a>
   <a href="/privacy">${t(L, 'footer_privacy')}</a>
   ${process.env.CONTACT_EMAIL ? html`<a href="mailto:${process.env.CONTACT_EMAIL}">${t(L, 'footer_contact')}</a>` : ''}
-  <span class="muted">© ${new Date().getFullYear()} ${brandName()}</span>
-</footer>
+  <span>© ${new Date().getFullYear()} ${brandName()}</span>
+</footer>`}
 </body>
 </html>`;
 }
 
 function landing(L) {
-  const feat = (n) => html`<div class="card feature"><h3>${t(L, `f${n}_t`)}</h3><p>${t(L, `f${n}_d`)}</p></div>`;
+  const feat = (n) => html`<li class="feature"><img src="/static/img/f${n}.svg" alt="" width="72" height="72" loading="lazy"><div><h3>${t(L, `f${n}_t`)}</h3><p>${t(L, `f${n}_d`)}</p></div></li>`;
   return html`
   <section class="hero">
-    <h1>${t(L, 'hero_title')}</h1>
-    <p class="lead">${t(L, 'hero_sub')}</p>
-    <div class="row"><a class="btn big" href="/signup">${t(L, 'cta_create')}</a><a class="btn ghost big" href="/login">${t(L, 'cta_login')}</a></div>
+    <div class="hero-text">
+      <h1>${t(L, 'hero_title')}</h1>
+      <p class="lead">${t(L, 'hero_sub')}</p>
+      <div class="hero-cta"><a class="btn big plate" href="/signup">${t(L, 'cta_create')}</a><a class="btn big ghost-light" href="/login">${t(L, 'cta_login')}</a></div>
+    </div>
+    <img class="hero-art" src="/static/img/hero.svg" alt="" width="640" height="420">
   </section>
-  <section class="grid3">${[1, 2, 3, 4, 5, 6].map(feat)}</section>
-  <section>
+  <section class="band">
+    <h2>${t(L, 'features_title')}</h2>
+    <ul class="features">${[1, 2, 3, 4, 5, 6].map(feat)}</ul>
+  </section>
+  <section class="band">
     <h2>${t(L, 'how_title')}</h2>
     <ol class="steps"><li>${t(L, 'how1')}</li><li>${t(L, 'how2')}</li><li>${t(L, 'how3')}</li></ol>
   </section>
-  <section>
+  <section class="band">
     <h2>${t(L, 'faq_title')}</h2>
-    ${[1, 2, 3].map((n) => html`<details class="card faq"><summary>${t(L, `faq${n}_q`)}</summary><p>${t(L, `faq${n}_a`)}</p></details>`)}
+    ${[1, 2, 3].map((n) => html`<details class="faq"><summary>${t(L, `faq${n}_q`)}</summary><p>${t(L, `faq${n}_a`)}</p></details>`)}
   </section>
-  <section class="center"><a class="btn big" href="/signup">${t(L, 'cta_create')}</a></section>`;
+  <section class="band end"><a class="btn big plate" href="/signup">${t(L, 'cta_create')}</a></section>`;
 }
 
 const errBox = (error) => (error ? html`<div class="flash error" role="alert">${error}</div>` : '');
@@ -159,10 +177,10 @@ function resetPage({
   </div>`;
 }
 
-function avatar(m, size = 'sm') {
+function avatar(m, size = 'sm', st = '') {
   return m.photo
-    ? html`<img class="avatar ${size}" src="/photos/${m.id}?v=${m.photo.slice(0, 6)}" alt="" loading="lazy">`
-    : html`<span class="avatar ${size} empty" aria-hidden="true">${(m.name || '?').trim().charAt(0).toUpperCase()}</span>`;
+    ? html`<img class="avatar ${size} ${st}" src="/photos/${m.id}?v=${m.photo.slice(0, 6)}" alt="" loading="lazy">`
+    : html`<span class="avatar ${size} ${st} empty" aria-hidden="true">${(m.name || '?').trim().charAt(0).toUpperCase()}</span>`;
 }
 
 function stateChip(L, st) {
@@ -173,18 +191,20 @@ function memberLine(L, m, today, days) {
   const st = memberState(m, today, days);
   if (st === 'paused') return t(L, 'paused_since', { date: fmtDate(m.paused_on) });
   if (st === 'expired') return t(L, 'expired_on', { date: fmtDate(m.end_date) });
-  return t(L, 'valid_till', { date: fmtDate(m.end_date), n: daysLeft(m, today) });
+  const n = daysLeft(m, today);
+  return t(L, n === 1 ? 'valid_till_one' : 'valid_till', { date: fmtDate(m.end_date), n });
 }
 
 function memberRow(L, m, today, days) {
+  const st = memberState(m, today, days);
   return html`
   <li class="member">
-    ${avatar(m)}
+    ${avatar(m, 'sm', st)}
     <div class="grow">
       <a class="name stretched" href="/members/${m.id}">${m.name}</a>
-      <div class="muted small">${fmtPhone(m.phone)} · ${memberLine(L, m, today, days)}</div>
+      <div class="sub">${memberLine(L, m, today, days)}</div>
     </div>
-    ${stateChip(L, memberState(m, today, days))}
+    ${stateChip(L, st)}
   </li>`;
 }
 
@@ -194,20 +214,21 @@ function dashboard({
   const days = gym.reminder_days;
   const setupLeft = setup.filter((s) => !s.done).length;
   return html`
-  <h1>${t(L, 'hello', { name: gym.owner_name })}</h1>
-  <p class="muted">${fmtDate(today)}</p>
+  <div class="greet"><h1>${t(L, 'hello', { name: gym.owner_name })}</h1><p class="muted">${fmtDate(today)}</p></div>
   ${setupLeft ? html`
   <section class="card setup">
     <h2>${t(L, 'setup_title')}</h2>
     <ol>${setup.map((s) => html`<li class="${s.done ? 'done' : ''}"><a href="${s.href}">${t(L, s.key)}</a>${s.done ? html` <span class="chip active">${t(L, 'setup_done')}</span>` : ''}</li>`)}</ol>
   </section>` : ''}
-  <div class="stats">
-    <a class="stat" href="/members?state=active"><b>${stats.active}</b><span>${t(L, 'stat_active')}</span></a>
-    <a class="stat warn" href="/members?state=ending"><b>${stats.ending}</b><span>${t(L, 'stat_ending', { n: days })}</span></a>
-    <a class="stat bad" href="/members?state=expired"><b>${stats.expired}</b><span>${t(L, 'stat_expired')}</span></a>
-    <a class="stat" href="/members?state=paused"><b>${stats.paused}</b><span>${t(L, 'stat_paused')}</span></a>
-    <a class="stat" href="/checkin"><b>${checkedIn}</b><span>${t(L, 'stat_checkins')}</span></a>
-    <div class="stat"><b>${inr(stats.collected)}</b><span>${t(L, 'stat_collected')}</span></div>
+  <div class="plates" role="list">
+    <a class="plate-stat active" role="listitem" href="/members?state=active"><span class="disc"><b>${stats.active}</b></span><span>${t(L, 'stat_active')}</span></a>
+    <a class="plate-stat ending" role="listitem" href="/members?state=ending"><span class="disc"><b>${stats.ending}</b></span><span>${t(L, 'stat_ending', { n: days })}</span></a>
+    <a class="plate-stat expired" role="listitem" href="/members?state=expired"><span class="disc"><b>${stats.expired}</b></span><span>${t(L, 'stat_expired')}</span></a>
+    <a class="plate-stat paused" role="listitem" href="/members?state=paused"><span class="disc"><b>${stats.paused}</b></span><span>${t(L, 'stat_paused')}</span></a>
+  </div>
+  <div class="today">
+    <a href="/checkin"><b>${checkedIn}</b><span>${t(L, 'stat_checkins')}</span></a>
+    <div><b>${inr(stats.collected)}</b><span>${t(L, 'stat_collected')}</span></div>
   </div>
 
   <h2>${t(L, 'ending_title')}</h2>
@@ -234,7 +255,7 @@ function membersPage({
   </div>
   ${members.length ? html`<ul class="list">${members.map((m) => memberRow(L, m, today, gym.reminder_days))}</ul>`
     : total ? html`<p class="empty">${t(L, 'members_none_match')}</p>`
-      : html`<div class="empty card"><p>${t(L, 'members_empty')}</p><a class="btn" href="/members/new">${t(L, 'members_empty_cta')}</a></div>`}`;
+      : html`<div class="empty-art"><img src="/static/img/empty.svg" alt="" width="220" height="140"><p>${t(L, 'members_empty')}</p><a class="btn" href="/members/new">${t(L, 'members_empty_cta')}</a></div>`}`;
 }
 
 function planOption(L, p, selected) {
@@ -252,11 +273,11 @@ function memberForm({
   ${errBox(error)}
   <form method="post" enctype="multipart/form-data" class="form card"
         action="${editing ? `/members/${member.id}/edit` : '/members'}?_csrf=${encodeURIComponent(csrf)}">
-    <div class="photo-pick">
-      ${member ? avatar(member, 'lg') : html`<span class="avatar lg empty" aria-hidden="true">+</span>`}
-      <label class="file btn ghost small">${t(L, 'photo')}<input type="file" name="photo" accept="image/*" capture="user" data-photo-input></label>
-      <p class="muted small">${t(L, 'photo_hint')}</p>
-    </div>
+    <label class="photo-pick">
+      ${member ? avatar(member, 'lg') : html`<span class="avatar lg empty" aria-hidden="true">${icon('plus')}</span>`}
+      <span class="photo-text"><span class="btn ghost small">${t(L, 'photo')}</span><span class="muted small">${t(L, 'photo_hint')}</span></span>
+      <input type="file" name="photo" accept="image/*" capture="user" data-photo-input>
+    </label>
     <label>${t(L, 'full_name')}<input name="name" required maxlength="80" autocomplete="off" value="${v.name}"></label>
     <label>${t(L, 'whatsapp_no')}<input name="phone" required inputmode="tel" placeholder="98765 43210" value="${v.phone ? fmtPhone(v.phone) : v.phone_raw}"></label>
     ${editing ? html`<label>${t(L, 'valid_till_label')}<input name="end_date" type="date" required value="${v.end_date}"></label>` : html`
@@ -278,18 +299,19 @@ function memberPage({
   const left = daysLeft(m, today);
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
   return html`
-  <div class="profile card">
-    ${avatar(m, 'lg')}
+  <a class="back" href="/members">${icon('back')}<span>${t(L, 'members_title')}</span></a>
+  <div class="profile">
+    ${avatar(m, 'lg', st)}
     <div>
       <h1>${m.name}</h1>
-      <p><a href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${fmtPhone(m.phone)}</a></p>
       ${stateChip(L, st)}
+      <p><a class="wa" href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${icon('chat')}<span>${fmtPhone(m.phone)}</span></a></p>
     </div>
   </div>
   <dl class="facts card">
     <dt>${t(L, 'joined')}</dt><dd>${fmtDate(m.join_date)}</dd>
     <dt>${t(L, 'plan')}</dt><dd>${monthsText(L, m.plan_months)}, ${inr(m.fee)}</dd>
-    <dt>${t(L, 'valid_till_label')}</dt><dd>${fmtDate(m.end_date)}${st === 'paused' ? '' : st === 'expired' ? ` (${t(L, 'expired_word')})` : ` (${t(L, 'days_left', { n: left })})`}</dd>
+    <dt>${t(L, 'valid_till_label')}</dt><dd>${fmtDate(m.end_date)}${st === 'paused' ? '' : st === 'expired' ? ` (${t(L, 'expired_word')})` : ` (${t(L, left === 1 ? 'days_left_one' : 'days_left', { n: left })})`}</dd>
     ${st === 'paused' ? html`<dt>${t(L, 'state_paused')}</dt><dd>${fmtDate(m.paused_on)}</dd>` : ''}
     ${m.notes ? html`<dt>${t(L, 'notes')}</dt><dd>${m.notes}</dd>` : ''}
   </dl>
@@ -339,7 +361,7 @@ function checkinPage({
     ${members.map((m) => {
     const st = memberState(m, today);
     return html`<li class="member">
-      ${avatar(m)}
+      ${avatar(m, 'sm', st)}
       <div class="grow"><span class="name">${m.name}</span><div class="muted small">${fmtPhone(m.phone)}</div></div>
       ${done.has(m.id) ? html`<span class="chip active">${t(L, 'in_word')}</span>`
     : st === 'expired' || st === 'paused' ? stateChip(L, st)
@@ -386,13 +408,20 @@ function messagesPage({ L, messages }) {
 }
 
 function settingsPage({
-  L, gym, plans, csrf, waLive,
+  L, gym, plans, csrf, waLive, isAdmin,
 }) {
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
   const sel = (a, b) => (a === b ? raw('selected') : '');
   return html`
-  <h1>${t(L, 'settings_title')}</h1>
-  <h2>${t(L, 'gym_details')}</h2>
+  <h1>${t(L, 'nav_more')}</h1>
+  <ul class="menu">
+    <li><a href="/messages">${icon('chat')}<span>${t(L, 'nav_messages')}</span></a></li>
+    <li><a href="/members.csv">${icon('members')}<span>${t(L, 'export_csv')}</span></a></li>
+    ${isAdmin ? html`<li><a href="/admin">${icon('home')}<span>Admin</span></a></li>` : ''}
+    <li><form method="post" action="/logout">${hidden}<button>${icon('back')}<span>${t(L, 'logout')}</span></button></form></li>
+  </ul>
+  <h2>${t(L, 'settings_title')}</h2>
+  <h3>${t(L, 'gym_details')}</h3>
   <form method="post" action="/settings" class="form card">
     ${hidden}
     <label>${t(L, 'gym_name')}<input name="name" required maxlength="80" value="${gym.name}"></label>
@@ -407,7 +436,7 @@ function settingsPage({
     <button class="btn">${t(L, 'save')}</button>
   </form>
 
-  <h2 id="plans">${t(L, 'plans_title')}</h2>
+  <h3 id="plans">${t(L, 'plans_title')}</h3>
   <form method="post" action="/settings/plans" class="form card">
     ${hidden}
     ${plans.map((p) => html`
@@ -427,14 +456,14 @@ function settingsPage({
     <button class="btn">${t(L, 'save_plans')}</button>
   </form>
 
-  <h2 id="whatsapp">${t(L, 'wa_title')}</h2>
+  <h3 id="whatsapp">${t(L, 'wa_title')}</h3>
   <div class="card">
     <p><b>${waLive ? t(L, 'wa_live') : t(L, 'wa_test')}</b></p>
     <p class="muted small">${waLive ? t(L, 'wa_live_sub') : t(L, 'wa_test_sub')}</p>
     <form method="post" action="/settings/test-message">${hidden}<button class="btn ghost">${t(L, 'send_test')}</button></form>
   </div>
 
-  <h2>${t(L, 'security_title')}</h2>
+  <h3>${t(L, 'security_title')}</h3>
   <form method="post" action="/settings/password" class="form card">
     ${hidden}
     <label>${t(L, 'current_password')}<input name="current" type="password" required autocomplete="current-password"></label>
@@ -443,8 +472,7 @@ function settingsPage({
   </form>
   <form method="post" action="/settings/logout-all" class="spaced">${hidden}<button class="btn ghost">${t(L, 'logout_all')}</button></form>
 
-  <h2>${t(L, 'data_title')}</h2>
-  <div class="card"><p class="muted small">${t(L, 'data_sub')}</p><a class="btn ghost" href="/members.csv">${t(L, 'export_csv')}</a></div>`;
+`;
 }
 
 function legalPage({ title, body }) {
@@ -454,15 +482,15 @@ function legalPage({ title, body }) {
 function adminPage({ gyms, totals }) {
   return html`
   <h1>Admin</h1>
-  <div class="stats">
-    <div class="stat"><b>${totals.gyms}</b><span>Gyms</span></div>
-    <div class="stat"><b>${totals.members}</b><span>Members</span></div>
-    <div class="stat"><b>${totals.new7}</b><span>New gyms, 7 days</span></div>
+  <div class="today">
+    <div><b>${totals.gyms}</b><span>Gyms (${totals.new7} new in 7 days)</span></div>
+    <div><b>${totals.members}</b><span>Members</span></div>
   </div>
-  <div class="table-wrap card"><table class="table">
-    <thead><tr><th>Gym</th><th>Owner</th><th>Members</th><th>Joined</th><th>Last login</th></tr></thead>
-    <tbody>${gyms.map((g) => html`<tr><td>${g.name}<div class="muted small">${g.city}</div></td><td>${g.owner_name}<div class="muted small">${fmtPhone(g.owner_phone)} · ${g.email}</div></td><td>${g.members}</td><td>${fmtDate(g.created_at.slice(0, 10))}</td><td>${g.last_login_at ? fmtDateTime(g.last_login_at) : ''}</td></tr>`)}</tbody>
-  </table></div>`;
+  <ul class="list admin-list">${gyms.map((g) => html`<li>
+    <div class="name">${g.name}${g.city ? `, ${g.city}` : ''}</div>
+    <div class="sub">${g.owner_name}, ${fmtPhone(g.owner_phone)}, ${g.email}</div>
+    <div class="sub">${g.members} members. Joined ${fmtDate(g.created_at.slice(0, 10))}${g.last_login_at ? `. Last login ${fmtDateTime(g.last_login_at)}` : ''}</div>
+  </li>`)}</ul>`;
 }
 
 function errorPage(L, status) {
