@@ -31,7 +31,7 @@ test('owner flow works end to end', async (t) => {
     if (set.length) cookie = set.map((c) => c.split(';')[0]).join('; ');
     return res;
   };
-  const csrfOf = async (url) => (await (await go(url)).text()).match(/name="_csrf" value="([a-f0-9]+)"/)[1];
+  const csrfOf = async (url) => (await (await go(url)).text()).match(/_csrf(?:" value="|=)([a-f0-9]+)/)[1];
   const post = async (url, fields) => go(url, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString(),
   });

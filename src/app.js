@@ -79,8 +79,14 @@ function createApp({
   function render(req, res, title, body, status = 200) {
     const flash = req.session.flash;
     req.session.flash = null;
+    const p = req.path;
+    const active = p === '/dashboard' ? 'home'
+      : p.startsWith('/members') ? 'members'
+        : p.startsWith('/checkin') ? 'checkin'
+          : p.startsWith('/broadcast') ? 'broadcast'
+            : p.startsWith('/settings') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
     res.status(status).type('html').send(String(V.layout({
-      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live,
+      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active, fab: p === '/dashboard' || p === '/members',
     })));
   }
   const flash = (req, text, type = 'ok') => { req.session.flash = { text, type }; };
@@ -607,7 +613,7 @@ function createApp({
   app.get('/settings', auth, (req, res) => {
     req.session.plansSeen = true;
     render(req, res, t(req.L, 'settings_title'), V.settingsPage({
-      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live,
+      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, isAdmin: adminEmails.includes(req.gym.email),
     }));
   });
 

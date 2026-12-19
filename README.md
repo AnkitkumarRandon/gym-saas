@@ -13,6 +13,10 @@ A mobile-first web app for gym owners, in English and Hindi:
 - **Admin page** (`/admin`) for the emails in `ADMIN_EMAILS`: every gym, its owner, member count and last login.
 - **Safety**: every gym sees only its own data, CSRF tokens, strict Content-Security-Policy, rate limits on login, sign-up, reset and broadcast, hashed passwords and reset tokens, daily database backups (14 kept), request logs, health check at `/healthz`, database upgrades that run by themselves.
 
+## Screens
+
+Phone screenshots are in `docs/screenshots/`. Fonts: Teko and Mukta (SIL Open Font License, files in `public/fonts`). Illustrations in `public/img` are original artwork made for this app.
+
 ## Run it locally
 
 ```bash

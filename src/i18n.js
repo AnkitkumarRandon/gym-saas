@@ -4,7 +4,7 @@
 const en = {
   brand: 'GymDesk',
   nav_home: 'Home', nav_members: 'Members', nav_checkin: 'Check-in', nav_broadcast: 'Broadcast',
-  nav_messages: 'Messages', nav_settings: 'Settings', logout: 'Log out', add_member: '+ Add member',
+  nav_messages: 'Messages', nav_settings: 'Settings', nav_more: 'More', features_title: 'Everything the front desk needs', logout: 'Log out', add_member: '+ Add member',
   test_mode_banner: 'WhatsApp is in test mode: messages are saved on the Messages page but not sent.',
   state_active: 'Active', state_ending: 'Ending soon', state_expired: 'Expired', state_paused: 'Paused',
   // landing
@@ -50,7 +50,7 @@ const en = {
   members_title: 'Members', search: 'Search name or phone', tab_all: 'All',
   members_empty: 'No members here yet.', members_empty_cta: 'Add your first member',
   members_none_match: 'No members match this search.', export_csv: 'Download list (CSV)',
-  valid_till: 'Valid till {date} ({n} days)', expired_on: 'Expired {date}', paused_since: 'Paused since {date}',
+  valid_till: 'Valid till {date} ({n} days)', valid_till_one: 'Valid till {date} (1 day)', days_left_one: '1 day left', expired_on: 'Expired {date}', paused_since: 'Paused since {date}',
   add_title: 'Add member', edit_title: 'Edit {name}', photo: 'Photo', photo_hint: 'Take a photo with the phone camera. It is shrunk and compressed before saving.',
   full_name: 'Full name', whatsapp_no: 'WhatsApp number', join_date: 'Joining date', plan: 'Plan',
   fee_paid: 'Fee paid (₹)', fee_hint: 'Leave empty to use the plan price', notes: 'Notes', save_changes: 'Save changes',
@@ -91,7 +91,7 @@ const en = {
 
 const hi = {
   nav_home: 'होम', nav_members: 'मेंबर', nav_checkin: 'हाज़िरी', nav_broadcast: 'ब्रॉडकास्ट',
-  nav_messages: 'मैसेज', nav_settings: 'सेटिंग्स', logout: 'लॉग आउट', add_member: '+ मेंबर जोड़ें',
+  nav_messages: 'मैसेज', nav_settings: 'सेटिंग्स', nav_more: 'और', features_title: 'फ़्रंट डेस्क की हर ज़रूरत', logout: 'लॉग आउट', add_member: '+ मेंबर जोड़ें',
   test_mode_banner: 'WhatsApp टेस्ट मोड में है: मैसेज, मैसेज पेज पर सेव होते हैं पर भेजे नहीं जाते।',
   state_active: 'चालू', state_ending: 'जल्द खत्म', state_expired: 'खत्म', state_paused: 'रुका हुआ',
   hero_title: 'अपना जिम फ़ोन से चलाइए',
@@ -133,7 +133,7 @@ const hi = {
   members_title: 'मेंबर', search: 'नाम या फ़ोन खोजें', tab_all: 'सभी',
   members_empty: 'अभी कोई मेंबर नहीं है।', members_empty_cta: 'पहला मेंबर जोड़ें',
   members_none_match: 'इस खोज से कोई मेंबर नहीं मिला।', export_csv: 'लिस्ट डाउनलोड करें (CSV)',
-  valid_till: '{date} तक ({n} दिन)', expired_on: '{date} को खत्म', paused_since: '{date} से रुका हुआ',
+  valid_till: '{date} तक ({n} दिन)', valid_till_one: '{date} तक (1 दिन)', days_left_one: '1 दिन बाकी', expired_on: '{date} को खत्म', paused_since: '{date} से रुका हुआ',
   add_title: 'मेंबर जोड़ें', edit_title: '{name} बदलें', photo: 'फ़ोटो', photo_hint: 'फ़ोन कैमरे से फ़ोटो लें। सेव होने से पहले इसे छोटा कर दिया जाता है।',
   full_name: 'पूरा नाम', whatsapp_no: 'WhatsApp नंबर', join_date: 'जॉइनिंग डेट', plan: 'प्लान',
   fee_paid: 'जमा फ़ीस (₹)', fee_hint: 'खाली छोड़ें तो प्लान की कीमत लगेगी', notes: 'नोट', save_changes: 'बदलाव सेव करें',
