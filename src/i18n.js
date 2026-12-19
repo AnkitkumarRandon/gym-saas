@@ -8,7 +8,7 @@ const en = {
   test_mode_banner: 'WhatsApp is in test mode: messages are saved on the Messages page but not sent.',
   state_active: 'Active', state_ending: 'Ending soon', state_expired: 'Expired', state_paused: 'Paused',
   // landing
-  hero_title: 'Run your gym from your phone',
+  hero_title: 'Run your gym from phone or laptop',
   hero_sub: 'Members with photos, renewals, pause and resume, check-ins and WhatsApp reminders. Made for Indian gyms.',
   cta_create: 'Create your gym', cta_login: 'Log in',
   f1_t: 'Members with photos', f1_d: 'Add a member in 30 seconds: photo from the phone camera, name, WhatsApp number, joining date and plan.',
@@ -21,7 +21,7 @@ const en = {
   faq_title: 'Questions',
   faq1_q: 'Do I need to install anything?', faq1_a: 'No. It works in the phone browser. You can add it to your home screen like an app.',
   faq2_q: 'Is my members\' data safe?', faq2_a: 'Each gym sees only its own members. Photos are compressed and stored on our server, and backups run every day.',
-  faq3_q: 'Which phones does it work on?', faq3_a: 'Any Android phone or iPhone with an up-to-date browser, and on computers too.',
+  faq3_q: 'Which devices does it work on?', faq3_a: 'Any Android phone, iPhone, tablet, laptop or desktop with an up-to-date browser. The same account works on all of them.',
   footer_terms: 'Terms', footer_privacy: 'Privacy', footer_contact: 'Contact',
   // auth
   signup_title: 'Create your gym', gym_name: 'Gym name', city: 'City', your_name: 'Your name',
@@ -50,8 +50,8 @@ const en = {
   members_title: 'Members', search: 'Search name or phone', tab_all: 'All',
   members_empty: 'No members here yet.', members_empty_cta: 'Add your first member',
   members_none_match: 'No members match this search.', export_csv: 'Download list (CSV)',
-  valid_till: 'Valid till {date} ({n} days)', valid_till_one: 'Valid till {date} (1 day)', days_left_one: '1 day left', expired_on: 'Expired {date}', paused_since: 'Paused since {date}',
-  add_title: 'Add member', edit_title: 'Edit {name}', photo: 'Photo', photo_hint: 'Take a photo with the phone camera. It is shrunk and compressed before saving.',
+  valid_till: 'Valid till {date} ({n} days)', valid_till_one: 'Valid till {date} (1 day)', valid_till_today: 'Last day today ({date})', last_day: 'last day today', days_left_one: '1 day left', expired_on: 'Expired {date}', paused_since: 'Paused since {date}',
+  add_title: 'Add member', take_photo: 'Take photo', upload_photo: 'Upload photo', capture: 'Capture photo', retake: 'Retake', use_photo: 'Use photo', switch_camera: 'Switch camera', cancel: 'Cancel', camera_starting: 'Starting the camera…', camera_ready: 'Fit the face inside the circle, then tap the round button.', camera_check: 'Happy with it? Tap Use photo, or Retake.', camera_denied: 'Camera access is blocked. Allow the camera for this site in your browser settings, or use Upload photo.', camera_none: 'No camera was found on this device. Use Upload photo instead.', camera_failed: 'The camera could not start. Use Upload photo instead.', camera_added: 'Photo added. It is saved when you press the button below.', edit_title: 'Edit {name}', photo: 'Photo', photo_hint: 'Use the camera or pick a picture. It is shrunk and compressed before saving.',
   full_name: 'Full name', whatsapp_no: 'WhatsApp number', join_date: 'Joining date', plan: 'Plan',
   fee_paid: 'Fee paid (₹)', fee_hint: 'Leave empty to use the plan price', notes: 'Notes', save_changes: 'Save changes',
   joined: 'Joined', valid_till_label: 'Valid till', days_left: '{n} days left', expired_word: 'expired',

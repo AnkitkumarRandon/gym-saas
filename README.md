@@ -3,7 +3,7 @@
 A mobile-first web app for gym owners:
 
 - **Sign-up, login, password reset by email**, "log out on all devices", and one account per gym with editable plans.
-- **Members** with photo (phone camera), name, WhatsApp number (+91), joining date, plan and fee. Search, filters, CSV download.
+- **Members** with photo (Take photo with the laptop webcam or phone camera, cropped square, or Upload photo), name, WhatsApp number (+91), joining date, plan and fee. Search, filters, CSV download.
 - **Photos stay on your server's disk** (`DATA_DIR/photos/`), resized to 800 px WebP (about 30 to 80 KB). The original is never stored.
 - **Pause and resume**: paused days are added back to the end date. **Renew** with one tap; payments are recorded.
 - **Check-in** list for the front desk; expired and paused members are blocked.
@@ -14,6 +14,10 @@ A mobile-first web app for gym owners:
 - **Safety**: every gym sees only its own data, CSRF tokens, strict Content-Security-Policy, rate limits on login, sign-up, reset and broadcast, hashed passwords and reset tokens, daily database backups (14 kept), request logs, health check at `/healthz`, database upgrades that run by themselves.
 
 ## Screens
+
+Works on phones (bottom tabs) and on laptops and desktops (left sidebar, member cards in a grid, two-column pages). One theme everywhere: deep teal with one amber accent; status colours are teal (active), amber (ending), coral (expired) and slate (paused). All colours are CSS variables in `public/style.css` `:root`.
+
+Laptop and desktop screenshots are in `docs/screenshots/desktop/`.
 
 Phone screenshots are in `docs/screenshots/`. Fonts: Teko and Mukta (SIL Open Font License, files in `public/fonts`). Illustrations in `public/img` are original artwork made for this app.
 
