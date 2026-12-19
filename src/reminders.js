@@ -6,10 +6,29 @@ const { getMeta, setMeta } = require('./db');
 const { addDays, diffDays, fmtDate, todayIST, hourIST } = require('./util');
 const { sendAndLog } = require('./whatsapp');
 
-function memberText(gym, m, left) {
+function memberText(gym, m, left, today) {
+  if (left < 0) {
+    return gym.lang === 'hi'
+      ? `नमस्ते ${m.name}, ${gym.name} में आपकी मेंबरशिप ${fmtDate(m.end_date)} को खत्म हो गई है। ट्रेनिंग फिर शुरू करने के लिए कृपया फ़्रंट डेस्क पर रिन्यू कराएँ।`
+      : `Hi ${m.name}, your ${gym.name} membership ended on ${fmtDate(m.end_date)}. Please renew at the front desk to start training again.`;
+  }
+  if (gym.lang === 'hi') {
+    const when = left === 0 ? 'आज' : left === 1 ? 'कल' : `${left} दिन में`;
+    return `नमस्ते ${m.name}, ${gym.name} में आपकी मेंबरशिप ${when} (${fmtDate(m.end_date)}) खत्म हो रही है। `
+      + 'बिना रुकावट ट्रेनिंग जारी रखने के लिए कृपया फ़्रंट डेस्क पर रिन्यू कराएँ। जिम में मिलते हैं!';
+  }
   const when = left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`;
   return `Hi ${m.name}, your ${gym.name} membership ends ${when} (${fmtDate(m.end_date)}). `
     + 'Please renew at the front desk to keep training without a break. See you at the gym!';
+}
+
+/** Send one member their renewal reminder now (the "Send renewal reminder" button). */
+async function remindMember(db, wa, gym, m, today = todayIST()) {
+  const left = diffDays(today, m.end_date);
+  return sendAndLog(db, wa, {
+    gymId: gym.id, memberId: m.id, to: m.phone, kind: 'reminder_member', lang: gym.lang,
+    text: memberText(gym, m, left, today), params: [m.name, gym.name, fmtDate(m.end_date), Math.max(0, left)],
+  });
 }
 
 function ownerText(gym, rows, today) {
@@ -37,16 +56,12 @@ async function runReminders(db, wa, today = todayIST()) {
     for (const m of due) {
       // Record first so a crash mid-run can never send the same reminder twice.
       db.prepare('INSERT OR IGNORE INTO reminders (member_id, end_date) VALUES (?, ?)').run(m.id, m.end_date);
-      const left = diffDays(today, m.end_date);
-      await sendAndLog(db, wa, {
-        gymId: gym.id, memberId: m.id, to: m.phone, kind: 'reminder_member',
-        text: memberText(gym, m, left), params: [m.name, gym.name, fmtDate(m.end_date), left],
-      });
+      await remindMember(db, wa, gym, m, today);
       summary.members += 1;
     }
 
     await sendAndLog(db, wa, {
-      gymId: gym.id, to: gym.owner_phone, kind: 'reminder_owner',
+      gymId: gym.id, to: gym.owner_phone, kind: 'reminder_owner', lang: 'en',
       text: ownerText(gym, due, today),
       params: [gym.owner_name, due.length, due.map((m) => `${m.name} (${fmtDate(m.end_date)})`).join(', ')],
     });
@@ -56,7 +71,9 @@ async function runReminders(db, wa, today = todayIST()) {
 }
 
 /** Runs reminders once a day, at or after REMINDER_HOUR_IST (default 9 AM India time). */
-function startReminderScheduler(db, wa, { hour = 9, everyMs = 10 * 60 * 1000, logger = console } = {}) {
+function startReminderScheduler(db, wa, {
+  hour = 9, everyMs = 10 * 60 * 1000, logger = console, onDaily = null,
+} = {}) {
   let running = false;
   const tick = async () => {
     if (running) return;
@@ -66,6 +83,9 @@ function startReminderScheduler(db, wa, { hour = 9, everyMs = 10 * 60 * 1000, lo
     running = true;
     try {
       setMeta(db, 'reminders_last_run', today);
+      if (onDaily) {
+        try { onDaily(today); } catch (e) { logger.error('[daily] failed', e); }
+      }
       const s = await runReminders(db, wa, today);
       logger.log(`[reminders] ${today}: ${s.members} member reminders, ${s.owners} owner summaries`);
     } catch (e) {
@@ -78,4 +98,6 @@ function startReminderScheduler(db, wa, { hour = 9, everyMs = 10 * 60 * 1000, lo
   return setInterval(tick, everyMs);
 }
 
-module.exports = { runReminders, startReminderScheduler, memberText, ownerText };
+module.exports = {
+  runReminders, startReminderScheduler, memberText, ownerText, remindMember,
+};
