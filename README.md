@@ -55,7 +55,7 @@ On the server (Hostinger: VPS > Browser terminal), as root:
 curl -fsSL https://raw.githubusercontent.com/AnkitkumarRandon/gym-saas/main/deploy/install.sh | bash
 ```
 
-`deploy/install.sh` needs Node 22.13+ (it never upgrades Node), clones the app to `/var/www/gym-saas`, keeps the database and photos in `/var/lib/gym-saas`, creates `.env` once with a random `SESSION_SECRET`, picks a free port from 3100, starts it in pm2 as `gym-saas` (other pm2 apps are left alone), and prints the address. Run it again to update. nginx is not touched.
+`deploy/install.sh` uses the server's Node if it is 22.13 or newer; otherwise it downloads a private Node 22 (checksum-verified) to `/opt/gym-saas-node` for this app only, so the server's Node and other apps are untouched. It clones the app to `/var/www/gym-saas`, keeps the database and photos in `/var/lib/gym-saas`, creates `.env` once with a random `SESSION_SECRET`, picks a free port from 3100, starts it in pm2 as `gym-saas` (other pm2 apps are left alone), and prints the address. Run it again to update. nginx is not touched.
 
 Auto-deploy: `.github/workflows/deploy.yml` runs the tests and then the same script over SSH on every push to main, once the repository has the secrets `VPS_HOST`, `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS`. Without them the deploy step is skipped.
 
