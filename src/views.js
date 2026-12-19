@@ -22,7 +22,7 @@ const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidde
 const icon = (name) => raw(`<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`);
 
 function layout({
-  L, title, gym, csrf, flash, body, waLive, description, active = '', fab = false,
+  L, title, gym, csrf, flash, body, waLive, description, active = '', fab = false, bill = null, headExtra = '',
 }) {
   const tab = (href, key, ic, name) => html`<a href="${href}" class="${active === name ? 'on' : ''}" ${active === name ? raw('aria-current="page"') : ''}>${icon(ic)}<span>${t(L, key)}</span></a>`;
   return html`<!doctype html>
@@ -39,6 +39,7 @@ function layout({
 <link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css?v=4">
 <script src="/static/app.js?v=4" defer></script>
+${headExtra}
 </head>
 <body class="${gym ? 'app' : 'site'}">
 ${raw(ICONS)}
@@ -48,6 +49,7 @@ ${raw(ICONS)}
     ${gym ? '' : html`<a class="btn small chalk" href="/login">${t(L, 'cta_login')}</a>`}
   </div>
 </header>
+${bill && (bill.state === 'trial' || bill.state === 'grace') && active !== 'billing' ? html`<a class="banner pay" href="/billing">${bill.state === 'trial' ? t(L, 'bill_banner_trial', { n: bill.daysLeft }) : t(L, 'bill_banner_grace')} <u>${t(L, 'bill_banner_cta')}</u></a>` : ''}
 ${gym && waLive === false ? html`<div class="banner">${t(L, 'test_mode_banner')}</div>` : ''}
 <main>
 ${flash ? html`<div class="flash ${flash.type}" role="status">${flash.text}</div>` : ''}
@@ -406,12 +408,13 @@ function messagesPage({ L, messages }) {
 }
 
 function settingsPage({
-  L, gym, plans, csrf, waLive, isAdmin,
+  L, gym, plans, csrf, waLive, isAdmin, billingOn,
 }) {
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
   return html`
   <h1>${t(L, 'nav_more')}</h1>
   <ul class="menu">
+    ${billingOn ? html`<li><a href="/billing">${icon('checkin')}<span>${t(L, 'nav_billing')}</span></a></li>` : ''}
     <li><a href="/messages">${icon('chat')}<span>${t(L, 'nav_messages')}</span></a></li>
     <li><a href="/members.csv">${icon('members')}<span>${t(L, 'export_csv')}</span></a></li>
     ${isAdmin ? html`<li><a href="/admin">${icon('home')}<span>Admin</span></a></li>` : ''}
@@ -469,6 +472,44 @@ function settingsPage({
 `;
 }
 
+function billingPage({
+  L, csrf, bill, gym, price, enabled,
+}) {
+  const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
+  const st = gym.sub_status || '';
+  const running = ['ACTIVE', 'BANK_APPROVAL_PENDING', 'ON_HOLD'].includes(st);
+  let line = '';
+  if (!enabled) line = t(L, 'bill_off');
+  else if (st === 'BANK_APPROVAL_PENDING' || st === 'INITIALIZED') line = t(L, 'bill_pending');
+  else if (bill.state === 'active' && st === 'CANCELLED') line = t(L, 'bill_cancelled', { date: fmtDate(bill.paidUntil) });
+  else if (bill.state === 'active') line = t(L, 'bill_active', { date: fmtDate(bill.paidUntil) });
+  else if (bill.state === 'trial') line = t(L, 'bill_trial', { date: fmtDate(bill.trialEnd), n: bill.daysLeft });
+  else if (bill.state === 'grace') line = t(L, 'bill_grace', { date: fmtDate(bill.graceEnd) });
+  else line = t(L, 'bill_locked');
+  return html`
+  <h1>${t(L, 'bill_title')}</h1>
+  <section class="price-card">
+    <div class="price">${inr(price)}<span>/month</span></div>
+    <p>${t(L, 'bill_sub')}</p>
+  </section>
+  <p class="bill-line ${bill.state || ''}">${line}</p>
+  ${enabled && st ? html`<p class="muted small">${t(L, 'bill_status', { status: st.replace(/_/g, ' ').toLowerCase() })}</p>` : ''}
+  ${enabled && bill.state === 'trial' && !running ? html`<p class="muted">${t(L, 'bill_trial_cta')}</p>` : ''}
+  ${enabled && !running ? html`<form method="post" action="/billing/start">${hidden}<button class="btn big plate wide">${t(L, 'bill_start')}</button></form>` : ''}
+  ${enabled && running ? html`<form method="post" action="/billing/cancel" class="danger-zone" data-confirm="${t(L, 'bill_cancel_confirm')}">${hidden}<button class="link danger">${t(L, 'bill_cancel')}</button></form>` : ''}`;
+}
+
+function checkoutPage({ L, sessionId, production }) {
+  return html`
+  <div class="narrow center checkout" data-cf-session="${sessionId}" data-cf-mode="${production ? 'production' : 'sandbox'}">
+    <h1>${t(L, 'bill_title')}</h1>
+    <p>${t(L, 'bill_redirect')}</p>
+    <p class="muted small">${t(L, 'bill_redirect_fallback')}</p>
+    <button class="btn big plate" data-cf-open>${t(L, 'bill_open')}</button>
+    <p class="error-text small" data-cf-error></p>
+  </div>`;
+}
+
 function legalPage({ title, body }) {
   return html`<article class="legal card"><h1>${title}</h1>${body}</article>`;
 }
@@ -479,11 +520,14 @@ function adminPage({ gyms, totals }) {
   <div class="today">
     <div><b>${totals.gyms}</b><span>Gyms (${totals.new7} new in 7 days)</span></div>
     <div><b>${totals.members}</b><span>Members</span></div>
+    ${totals.billing ? html`<div><b>${totals.paying}</b><span>Paying gyms</span></div>
+    <div><b>${inr(totals.mrr)}</b><span>Monthly revenue</span></div>` : ''}
   </div>
   <ul class="list admin-list">${gyms.map((g) => html`<li>
     <div class="name">${g.name}${g.city ? `, ${g.city}` : ''}</div>
     <div class="sub">${g.owner_name}, ${fmtPhone(g.owner_phone)}, ${g.email}</div>
     <div class="sub">${g.members} members. Joined ${fmtDate(g.created_at.slice(0, 10))}${g.last_login_at ? `. Last login ${fmtDateTime(g.last_login_at)}` : ''}</div>
+    ${g.bill ? html`<div class="sub">Billing: ${g.bill}${g.paid_until ? `, paid until ${fmtDate(g.paid_until)}` : ''}${g.sub_status ? `, autopay ${g.sub_status.toLowerCase()}` : ''}</div>` : ''}
   </li>`)}</ul>`;
 }
 
@@ -493,5 +537,5 @@ function errorPage(L, status) {
 
 module.exports = {
   layout, landing, signupPage, loginPage, forgotPage, resetPage, dashboard, membersPage, memberForm, memberPage,
-  checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage,
+  checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage, billingPage, checkoutPage,
 };

@@ -197,3 +197,15 @@ ul.plain li { list-style: none; }
   .band { max-width: 900px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* billing */
+.banner.pay { display: block; background: var(--rubber-2); color: var(--chalk); text-decoration: none; }
+.banner.pay u { color: var(--yellow); }
+.price-card { background: var(--rubber); color: var(--chalk); border-radius: var(--r); padding: 20px; margin-bottom: 16px; }
+.price-card p { color: #c8d0cb; margin: 0; }
+.price { font: 600 3.4rem/1 var(--display); color: var(--yellow); margin-bottom: 8px; }
+.price span { font-size: 1.4rem; color: var(--chalk); margin-left: 4px; }
+.bill-line { font-weight: 700; font-size: 1.05rem; }
+.bill-line.locked, .bill-line.grace { color: var(--red-ink); }
+.btn.wide { width: 100%; }
+.checkout { padding-top: 24px; }

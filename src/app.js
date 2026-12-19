@@ -10,7 +10,7 @@ const bcrypt = require('bcryptjs');
 
 const { DEFAULT_PLANS, tx } = require('./db');
 const {
-  todayIST, normalizePhone, isDate, planEnd, fmtDate, fmtPhone, html,
+  todayIST, normalizePhone, isDate, planEnd, fmtDate, fmtPhone, html, addDays,
 } = require('./util');
 const {
   memberState, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn,
@@ -24,6 +24,7 @@ const {
 const { t } = require('./i18n');
 const legal = require('./legal');
 const V = require('./views');
+const billing = require('./billing');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -43,8 +44,9 @@ const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 11);
  */
 function createApp({
   db, wa, mailer, dataDir, sessionSecret, cookieSecure = false, trustProxy = false, today = todayIST,
-  appUrl = '', adminEmails = [], logger = console,
+  appUrl = '', adminEmails = [], logger = console, billingCfg = billing.billingConfig({}), cashfree = null,
 }) {
+  const cf = cashfree || (billingCfg.enabled ? billing.createCashfree(billingCfg) : null);
   const app = express();
   if (trustProxy) app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -75,7 +77,7 @@ function createApp({
   });
   app.use(requestLogger({ logger }));
 
-  function render(req, res, title, body, status = 200) {
+  function render(req, res, title, body, status = 200, headExtra = '') {
     const flash = req.session.flash;
     req.session.flash = null;
     const p = req.path;
@@ -83,9 +85,11 @@ function createApp({
       : p.startsWith('/members') ? 'members'
         : p.startsWith('/checkin') ? 'checkin'
           : p.startsWith('/broadcast') ? 'broadcast'
-            : p.startsWith('/settings') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
+            : p.startsWith('/billing') ? 'billing'
+              : p.startsWith('/settings') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
     res.status(status).type('html').send(String(V.layout({
       L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active, fab: p === '/dashboard' || p === '/members',
+      bill: req.bill, headExtra,
     })));
   }
   const flash = (req, text, type = 'ok') => { req.session.flash = { text, type }; };
@@ -94,6 +98,47 @@ function createApp({
     res.set('Retry-After', '600');
     return render(req, res, '', alertBox(t(req.L, 'err_too_many')), 429);
   };
+
+  // ---------- Cashfree (before CSRF: these requests come from Cashfree, not from our forms) ----------
+  app.post('/webhooks/cashfree', express.raw({ type: () => true, limit: '1mb' }), (req, res) => {
+    if (!billingCfg.enabled) return res.status(404).end();
+    const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    const ok = billing.verifyWebhook(billingCfg, {
+      signature: req.get('x-webhook-signature'), timestamp: req.get('x-webhook-timestamp'), rawBody,
+    });
+    if (!ok) {
+      logger.error('[cashfree] webhook signature check failed');
+      return res.status(401).end();
+    }
+    let payload;
+    try { payload = JSON.parse(rawBody); } catch { return res.status(400).end(); }
+    logger.log(`[cashfree] ${billing.handleWebhook(db, billingCfg, payload, today())}`);
+    return res.json({ ok: true });
+  });
+
+  // Cashfree sends the owner back here (GET or POST). We never trust what it posts: we ask Cashfree directly.
+  app.all('/billing/return', async (req, res) => {
+    const sid = String(req.query.sid || '');
+    const gym = sid && db.prepare('SELECT * FROM gyms WHERE sub_id = ?').get(sid);
+    if (gym && cf) {
+      try {
+        const sub = await cf.getSubscription(sid);
+        billing.applyStatus(db, gym, sub.subscription_status, billingCfg, today());
+      } catch (e) {
+        logger.error('[cashfree] could not read subscription', e.message);
+      }
+    }
+    res.redirect(303, '/billing');
+  });
+
+  // Access: while billing is on, a gym whose trial and paid period have both ended only sees the billing page.
+  app.use((req, res, next) => {
+    req.bill = req.gym ? billing.accessFor(req.gym, billingCfg, today()) : null;
+    if (!req.gym || req.bill.access) return next();
+    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/healthz', '/photos/'];
+    if (open.some((pfx) => req.path === pfx || req.path.startsWith(`${pfx}/`) || (pfx.endsWith('/') && req.path.startsWith(pfx)))) return next();
+    return res.redirect('/billing');
+  });
 
   // CSRF: a random token per session, required on every POST (form field, or ?_csrf= for photo uploads).
   app.use((req, res, next) => {
@@ -192,8 +237,8 @@ function createApp({
 
     const hash = await bcrypt.hash(pw, 11);
     const gymId = tx(db, () => {
-      const r = db.prepare('INSERT INTO gyms (name, city, owner_name, owner_phone, email, password_hash, lang) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash, 'en');
+      const r = db.prepare('INSERT INTO gyms (name, city, owner_name, owner_phone, email, password_hash, lang, trial_ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash, 'en', addDays(today(), billingCfg.trialDays));
       const id = Number(r.lastInsertRowid);
       const ins = db.prepare('INSERT INTO plans (gym_id, name, months, price) VALUES (?, ?, ?, ?)');
       DEFAULT_PLANS.forEach((p) => ins.run(id, p.name, p.months, p.price));
@@ -599,7 +644,7 @@ function createApp({
   app.get('/settings', auth, (req, res) => {
     req.session.plansSeen = true;
     render(req, res, t(req.L, 'settings_title'), V.settingsPage({
-      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, isAdmin: adminEmails.includes(req.gym.email),
+      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, isAdmin: adminEmails.includes(req.gym.email), billingOn: billingCfg.enabled,
     }));
   });
 
@@ -677,15 +722,67 @@ function createApp({
     res.redirect('/login');
   });
 
+  // ---------- billing ----------
+  app.get('/billing', auth, (req, res) => {
+    render(req, res, t(req.L, 'bill_title'), V.billingPage({
+      L: req.L, csrf: req.session.csrf, bill: req.bill, gym: req.gym, price: billingCfg.price, enabled: billingCfg.enabled,
+    }));
+  });
+
+  app.post('/billing/start', auth, limit(limits.forgot, tooMany, (req) => `bill${req.gym.id}`), async (req, res) => {
+    if (!cf) return res.redirect('/billing');
+    const gym = req.gym;
+    const base = appUrl || `${req.protocol}://${req.get('host')}`;
+    const subscriptionId = `gym${gym.id}-${Date.now().toString(36)}`;
+    let sub;
+    try {
+      sub = await cf.createSubscription(billing.subscriptionRequest(gym, billingCfg, { appUrl: base, today: today(), subscriptionId }));
+    } catch (e) {
+      logger.error('[cashfree] create subscription failed', e.message);
+      flash(req, t(req.L, 'bill_error'), 'error');
+      return res.redirect('/billing');
+    }
+    db.prepare('UPDATE gyms SET sub_id = ?, sub_status = ? WHERE id = ?').run(subscriptionId, sub.subscription_status || 'INITIALIZED', gym.id);
+    // Cashfree's checkout script runs only on this page, so its address is allowed here and nowhere else.
+    res.set('Content-Security-Policy', [
+      "default-src 'self'", "img-src 'self' data: https:", "style-src 'self' 'unsafe-inline'",
+      "script-src 'self' https://sdk.cashfree.com", "connect-src 'self' https://*.cashfree.com",
+      "frame-src https://*.cashfree.com", "form-action 'self' https://*.cashfree.com", "frame-ancestors 'none'", "base-uri 'none'",
+    ].join('; '));
+    return render(req, res, t(req.L, 'bill_title'), V.checkoutPage({
+      L: req.L, sessionId: sub.subscription_session_id, production: billingCfg.production,
+    }), 200, html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=1" defer></script>`);
+  });
+
+  app.post('/billing/cancel', auth, async (req, res) => {
+    const gym = req.gym;
+    if (!cf || !gym.sub_id) return res.redirect('/billing');
+    try {
+      await cf.cancelSubscription(gym.sub_id);
+      db.prepare("UPDATE gyms SET sub_status = 'CANCELLED' WHERE id = ?").run(gym.id);
+    } catch (e) {
+      logger.error('[cashfree] cancel failed', e.message);
+      flash(req, t(req.L, 'bill_error'), 'error');
+    }
+    return res.redirect('/billing');
+  });
+
   // ---------- admin (owner accounts listed in ADMIN_EMAILS) ----------
   app.get('/admin', auth, (req, res) => {
     if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
-    const gyms = db.prepare(`SELECT g.id, g.name, g.city, g.owner_name, g.owner_phone, g.email, g.created_at, g.last_login_at,
-      (SELECT COUNT(*) FROM members m WHERE m.gym_id = g.id) AS members FROM gyms g ORDER BY g.id DESC LIMIT 500`).all();
+    const tday = today();
+    const gyms = db.prepare(`SELECT g.*, (SELECT COUNT(*) FROM members m WHERE m.gym_id = g.id) AS members
+      FROM gyms g ORDER BY g.id DESC LIMIT 500`).all().map((g) => ({
+      ...g, bill: billingCfg.enabled ? billing.accessFor(g, billingCfg, tday).state : '',
+    }));
+    const paying = db.prepare('SELECT COUNT(*) c FROM gyms WHERE paid_until >= ?').get(tday).c;
     const totals = {
       gyms: db.prepare('SELECT COUNT(*) c FROM gyms').get().c,
       members: db.prepare('SELECT COUNT(*) c FROM members').get().c,
       new7: db.prepare("SELECT COUNT(*) c FROM gyms WHERE created_at >= datetime('now', '-7 days')").get().c,
+      billing: billingCfg.enabled,
+      paying,
+      mrr: paying * billingCfg.price,
     };
     return render(req, res, 'Admin', V.adminPage({ gyms, totals }));
   });

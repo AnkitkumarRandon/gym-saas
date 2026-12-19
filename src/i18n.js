@@ -85,6 +85,20 @@ const en = {
   err_current_password: 'Your current password is wrong.',
   data_title: 'Your data', data_sub: 'Download your members list any time.',
   // misc
+  nav_billing: 'Subscription',
+  bill_title: 'Your subscription', bill_price: '{price} a month', bill_sub: 'Everything in GymDesk for your gym: members, reminders, broadcasts and check-ins. Pay monthly by UPI Autopay, card or bank mandate. Cancel any time.',
+  bill_off: 'Payments are not switched on yet, so your gym has full access for now.',
+  bill_trial: 'Your free trial ends on {date} ({n} days left).', bill_trial_cta: 'Set up autopay now and your first payment is taken when the trial ends.',
+  bill_active: 'Your subscription is active. You are paid up until {date}.',
+  bill_grace: 'Your payment is due. You can keep using GymDesk until {date}.',
+  bill_locked: 'Your free trial or last payment has ended. Start the subscription to keep using GymDesk. Your members and photos are safe.',
+  bill_pending: 'Your autopay approval is with your bank. This page updates once Cashfree confirms it.',
+  bill_status: 'Autopay status: {status}', bill_start: 'Start subscription', bill_cancel: 'Cancel subscription',
+  bill_cancel_confirm: 'Cancel your GymDesk subscription? You keep access until the end of the period you have paid for.',
+  bill_cancelled: 'Your subscription is cancelled. You keep access until {date}.',
+  bill_error: 'Cashfree could not start the payment just now. Please try again in a minute.',
+  bill_redirect: 'Opening Cashfree to set up autopay…', bill_redirect_fallback: 'If nothing opens, tap the button below.', bill_open: 'Open Cashfree',
+  bill_banner_trial: 'Free trial: {n} days left.', bill_banner_grace: 'Payment due.', bill_banner_cta: 'Set up autopay',
   not_found: 'Page not found', back_home: 'Back to home', server_error: 'Something went wrong. Please try again.',
 };
 

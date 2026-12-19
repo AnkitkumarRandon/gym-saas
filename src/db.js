@@ -124,6 +124,25 @@ const MIGRATIONS = [
       );
     `);
   },
+  (db) => {
+    db.exec(`
+      ALTER TABLE gyms ADD COLUMN trial_ends_at TEXT;
+      ALTER TABLE gyms ADD COLUMN paid_until TEXT;
+      ALTER TABLE gyms ADD COLUMN sub_id TEXT;
+      ALTER TABLE gyms ADD COLUMN sub_status TEXT;
+      CREATE INDEX IF NOT EXISTS gyms_sub ON gyms(sub_id);
+      CREATE TABLE IF NOT EXISTS billing_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        gym_id INTEGER REFERENCES gyms(id) ON DELETE SET NULL,
+        type TEXT NOT NULL,
+        subscription_id TEXT,
+        status TEXT,
+        amount REAL,
+        payment_id TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+    `);
+  },
 ];
 
 function migrate(db) {

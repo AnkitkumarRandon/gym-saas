@@ -12,6 +12,7 @@ const { createWhatsApp } = require('./whatsapp');
 const { createMailer } = require('./mailer');
 const { startReminderScheduler } = require('./reminders');
 const { backupDb } = require('./backups');
+const { billingConfig } = require('./billing');
 
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 fs.mkdirSync(dataDir, { recursive: true });
@@ -34,13 +35,14 @@ const app = createApp({
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   trustProxy: process.env.TRUST_PROXY === 'true',
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
+  billingCfg: billingConfig(process.env),
   adminEmails: String(process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
 });
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(port, host, () => {
-  console.log(`GymDesk running on http://${host}:${port} (WhatsApp: ${wa.live ? 'live' : 'test mode'}, email: ${mailer.live ? 'SMTP' : 'log only'})`);
+  console.log(`GymDesk running on http://${host}:${port} (WhatsApp: ${wa.live ? 'live' : 'test mode'}, email: ${mailer.live ? 'SMTP' : 'log only'}, payments: ${billingConfig(process.env).enabled ? (billingConfig(process.env).production ? 'Cashfree live' : 'Cashfree sandbox') : 'off'})`);
 });
 
 let timer = null;
