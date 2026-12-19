@@ -8,11 +8,11 @@ const en = {
   test_mode_banner: 'WhatsApp is in test mode: messages are saved on the Messages page but not sent.',
   state_active: 'Active', state_ending: 'Ending soon', state_expired: 'Expired', state_paused: 'Paused',
   // landing
-  hero_title: 'Run your gym from phone or laptop',
-  hero_sub: 'Members with photos, renewals, pause and resume, check-ins and WhatsApp reminders. Made for Indian gyms.',
+  hero_title: 'Know who has paid, who is due, and remind them on WhatsApp',
+  hero_sub: 'Simple member records with photos, one-tap renewals and automatic WhatsApp reminders. Made for Indian gyms.',
   cta_create: 'Create your gym', cta_login: 'Log in',
-  f1_t: 'Members with photos', f1_d: 'Add a member in 30 seconds: photo from the phone camera, name, WhatsApp number, joining date and plan.',
-  f2_t: 'Automatic renewal reminders', f2_d: 'The member and you get a WhatsApp message before a plan ends, so fewer people forget to renew.',
+  f1_t: 'Members with photos', f1_d: 'Photo, name, WhatsApp number and plan. About 30 seconds per member.',
+  f2_t: 'Automatic renewal reminders', f2_d: 'Members and you get a WhatsApp message 3 days before a plan ends.',
   f3_t: 'Pause and resume', f3_d: 'Member travelling or injured? Pause the plan. The days are added back when they return.',
   f4_t: 'WhatsApp broadcast', f4_d: 'Holiday timings, offers or a new batch: one message to every member.',
   f5_t: 'Front-desk check-in', f5_d: 'Search a name and tap Check in. Expired members are stopped at the desk.',
@@ -99,6 +99,22 @@ const en = {
   bill_error: 'Cashfree could not start the payment just now. Please try again in a minute.',
   bill_redirect: 'Opening Cashfree to set up autopay…', bill_redirect_fallback: 'If nothing opens, tap the button below.', bill_open: 'Open Cashfree',
   bill_banner_trial: 'Free trial: {n} days left.', bill_banner_grace: 'Payment due.', bill_banner_cta: 'Set up autopay',
+
+  // simpler screens
+  cta_start: 'Start free for {n} days', hero_note: 'Then {price} a month. No card needed to start.',
+  f7_t: 'Phone or laptop', f7_d: 'Use it on the reception laptop and on your phone. Same account, same members.',
+  also_title: 'Also included', also_list: 'Pause and resume plans, front-desk check-in, WhatsApp broadcast to all members, monthly collections, CSV download.',
+  end_title: 'Ready when you are',
+  alt_hero: 'Gym owner at the front desk', alt_members: 'Taking a member photo', alt_reminders: 'WhatsApp renewal reminder', alt_desk: 'Member list on a laptop',
+  signup_sub: 'Takes a minute. You can add your members right after.',
+  test_mode_short: 'WhatsApp test mode: messages are not sent yet. Tap to see how to switch it on.',
+  welcome_title: 'Welcome, {name}', welcome_sub: 'Add your first member to get started. It takes about 30 seconds.', welcome_plans: 'Check your plan prices first',
+  today_line: 'Today: {n} checked in · {amount} collected this month',
+  attention_title: 'Needs attention', attention_none: 'All good. No plans are ending or expired.',
+  broadcast_link: 'Send a WhatsApp message to all members',
+  renew_confirm: 'Renew {name} for {plan} at {price}?', renew_will: 'Renews for {plan} at {price}.', renew_other: 'Renew with another plan or amount',
+  history: 'Payments and visits', whatsapp: 'WhatsApp', remind_short: 'Remind', pause_short: 'Pause',
+  more_options: 'Joining date, fee and notes',
   not_found: 'Page not found', back_home: 'Back to home', server_error: 'Something went wrong. Please try again.',
 };
 

@@ -15,11 +15,23 @@ A mobile-first web app for gym owners:
 
 ## Screens
 
-Works on phones (bottom tabs) and on laptops and desktops (left sidebar, member cards in a grid, two-column pages). One theme everywhere: deep teal with one amber accent; status colours are teal (active), amber (ending), coral (expired) and slate (paused). All colours are CSS variables in `public/style.css` `:root`.
+Works on phones (4 bottom tabs) and on laptops and desktops (left sidebar). Each screen has one main action: Home shows who needs attention with a Renew button beside each name, a member's page leads with Renew, Check in or Resume, and adding a member is photo, name, WhatsApp number and a tap on the plan. One theme everywhere: deep teal with one amber accent; status colours are teal (active), amber (ending), coral (expired) and slate (paused). All colours are CSS variables in `public/style.css` `:root`.
 
-Laptop and desktop screenshots are in `docs/screenshots/desktop/`.
+Screenshots: `docs/screenshots/` (`p-` phone, `d-` laptop at 1366px). Fonts: Mukta and Teko (SIL Open Font License, `public/fonts`).
 
-Phone screenshots are in `docs/screenshots/`. Fonts: Teko and Mukta (SIL Open Font License, files in `public/fonts`). Illustrations in `public/img` are original artwork made for this app.
+## Images
+
+The home page and the log in / sign up pages have 5 photo spots. Put your photos in `public/photos/` with these names (`.jpg`, `.jpeg`, `.png` or `.webp`); until a file is there, a striped box at the same size shows its label. Details in `public/photos/README.md`.
+
+| File | Size | Where |
+|---|---|---|
+| `public/photos/hero.jpg` | 1200 × 800 | Home page, top |
+| `public/photos/feature-members.jpg` | 800 × 600 | Home page, first feature |
+| `public/photos/feature-reminders.jpg` | 800 × 600 | Home page, second feature |
+| `public/photos/feature-desk.jpg` | 800 × 600 | Home page, third feature |
+| `public/photos/login.jpg` | 900 × 1200 | Log in and sign up, right side on laptops |
+
+Easiest way: on GitHub open `public/photos`, choose Add file > Upload files, then run the install command on the server.
 
 ## Run it locally
 
