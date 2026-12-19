@@ -3,7 +3,7 @@
 A mobile-first web app for gym owners:
 
 - **Sign-up, login, password reset by email**, "log out on all devices", and one account per gym with editable plans.
-- **Members** with photo (phone camera), name, WhatsApp number (+91), joining date, plan and fee. Search, filters, CSV download.
+- **Members** with photo (Take photo with the laptop webcam or phone camera, cropped square, or Upload photo), name, WhatsApp number (+91), joining date, plan and fee. Search, filters, CSV download.
 - **Photos stay on your server's disk** (`DATA_DIR/photos/`), resized to 800 px WebP (about 30 to 80 KB). The original is never stored.
 - **Pause and resume**: paused days are added back to the end date. **Renew** with one tap; payments are recorded.
 - **Check-in** list for the front desk; expired and paused members are blocked.
@@ -14,6 +14,10 @@ A mobile-first web app for gym owners:
 - **Safety**: every gym sees only its own data, CSRF tokens, strict Content-Security-Policy, rate limits on login, sign-up, reset and broadcast, hashed passwords and reset tokens, daily database backups (14 kept), request logs, health check at `/healthz`, database upgrades that run by themselves.
 
 ## Screens
+
+Works on phones (bottom tabs) and on laptops and desktops (left sidebar, member cards in a grid, two-column pages). One theme everywhere: deep teal with one amber accent; status colours are teal (active), amber (ending), coral (expired) and slate (paused). All colours are CSS variables in `public/style.css` `:root`.
+
+Laptop and desktop screenshots are in `docs/screenshots/desktop/`.
 
 Phone screenshots are in `docs/screenshots/`. Fonts: Teko and Mukta (SIL Open Font License, files in `public/fonts`). Illustrations in `public/img` are original artwork made for this app.
 
@@ -71,9 +75,23 @@ For a real launch, point a domain at the server, add an nginx site that proxies 
 3. **WhatsApp Business**: a WhatsApp Business Cloud API number, token and approved templates, then `WHATSAPP_PROVIDER=cloud`.
 4. **Legal text**: read `/terms` and `/privacy` (in `src/legal.js`), fill `BUSINESS_NAME`, `BUSINESS_ADDRESS`, `CONTACT_EMAIL`, the city and hosting location, ideally with a lawyer's review.
 5. **Your admin access**: put your email in `ADMIN_EMAILS`.
-6. **Payments** (Cashfree subscriptions for gym owners) are not built yet.
+6. **Payments**: Cashfree subscriptions are built in (see below) and switch on when the Cashfree keys are in `.env`.
 
 After editing `.env`, run the install command again to restart the app.
+
+## Cashfree subscriptions (gym owners pay you)
+
+Each new gym gets a free trial (`TRIAL_DAYS`, 14 by default). On the **Subscription** page (More > Subscription) the owner taps *Start subscription*, approves UPI Autopay, a card or a bank mandate on Cashfree's page, and is charged `BILLING_PRICE` (₹699) every month from the day the trial ends. Access continues while the trial runs or the gym is paid up, plus `GRACE_DAYS` (3) after a missed payment. After that the owner sees only the Subscription page, though they can still download their member list. Owners can cancel there too. `/admin` shows paying gyms and monthly revenue.
+
+Set up once in the Cashfree dashboard (merchant.cashfree.com):
+
+1. Activate **Subscriptions** (Payment Gateway > Subscriptions) on your account and finish KYC for production.
+2. Developers > API Keys: copy the **App ID** and **Secret Key** (test keys for sandbox first). Put them in `/var/www/gym-saas/.env` as `CASHFREE_APP_ID`, `CASHFREE_SECRET`, with `CASHFREE_ENV=sandbox`, then rerun the install command.
+3. Developers > Webhooks: add `https://gym.instautopilot.in/webhooks/cashfree` for **Subscription** events (status changed, auth status, payment success, payment failed, payment cancelled), API version **2025-01-01**.
+4. Add `gym.instautopilot.in` to your whitelisted domains (Developers > Whitelisting) so checkout can open from it.
+5. Test with a sandbox subscription, then switch to production keys and `CASHFREE_ENV=production`.
+
+You don't need to create a plan in the dashboard: the app sends a ₹699 monthly plan with each subscription. If you'd rather manage the plan in Cashfree, create a periodic monthly plan there and put its id in `CASHFREE_PLAN_ID`.
 
 ## Credits
 

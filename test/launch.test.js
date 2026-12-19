@@ -159,7 +159,7 @@ test('an existing first-release database is upgraded in place', () => {
   const g = db.prepare('SELECT * FROM gyms').get();
   assert.equal(g.session_version, 1);
   assert.equal(g.lang, 'en');
-  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '1');
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '2');
   openDb(file).close(); // running again changes nothing
 
   const b1 = backupDb(db, dir, '2026-12-20');
@@ -169,4 +169,22 @@ test('an existing first-release database is upgraded in place', () => {
   copy.close();
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('member form offers Take photo and Upload photo, and the camera is allowed for this site only', async (t) => {
+  const { client, signup } = start(t);
+  const c = client();
+  await signup(c);
+  const res = await c.go('/members/new');
+  const page = await res.text();
+  assert.match(page, /data-camera-open/, 'Take photo button');
+  assert.match(page, /Take photo/);
+  assert.match(page, /Upload photo/);
+  assert.match(page, /<input type="file" name="photo" accept="image\/\*" data-photo-input>/, 'upload opens files, not only the camera');
+  assert.match(page, /<dialog class="camera"/);
+  assert.match(page, /data-msg-denied="Camera access is blocked/);
+  assert.match(res.headers.get('permissions-policy'), /camera=\(self\)/);
+  const dash = await (await c.go('/dashboard')).text();
+  assert.match(dash, /class="side-brand"/, 'desktop sidebar carries the gym name');
+  assert.match(dash, /class="btn plate side-add"/);
 });
