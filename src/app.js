@@ -84,11 +84,10 @@ function createApp({
     const active = p === '/dashboard' ? 'home'
       : p.startsWith('/members') ? 'members'
         : p.startsWith('/checkin') ? 'checkin'
-          : p.startsWith('/broadcast') ? 'broadcast'
             : p.startsWith('/billing') ? 'billing'
-              : p.startsWith('/settings') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
+              : p.startsWith('/settings') || p.startsWith('/broadcast') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
     res.status(status).type('html').send(String(V.layout({
-      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active, fab: p === '/dashboard' || p === '/members',
+      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active, fab: p === '/members',
       bill: req.bill, headExtra,
     })));
   }
@@ -203,7 +202,7 @@ function createApp({
     }
   });
 
-  app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing(req.L))));
+  app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing(req.L, { price: billingCfg.price, trialDays: billingCfg.trialDays }))));
 
   app.get('/lang/:l', (req, res) => res.redirect('/')); // old language switch links
 
@@ -354,7 +353,7 @@ function createApp({
       { key: 'setup3', href: '/settings#whatsapp', done: Boolean(db.prepare("SELECT 1 FROM messages WHERE gym_id = ? AND kind = 'test'").get(gym.id)) },
     ];
     render(req, res, t(L, 'nav_home'), V.dashboard({
-      L, gym, today: tday, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, setup,
+      L, gym, today: tday, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, setup, plans: plansOf(gym.id), csrf: req.session.csrf, total: all.length,
     }));
   });
 

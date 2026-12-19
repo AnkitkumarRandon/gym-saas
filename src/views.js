@@ -1,6 +1,8 @@
 'use strict';
 // Server-rendered pages. Every value goes through html`` which escapes it. `L` is the page language (always 'en').
 
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   html, raw, fmtDate, fmtDateTime, fmtPhone, inr, addDays,
 } = require('./util');
@@ -8,6 +10,30 @@ const { memberState, daysLeft } = require('./members');
 const { t, monthsText } = require('./i18n');
 
 const brandName = () => process.env.BRAND_NAME || 'GymDesk';
+
+// Image spots on the public pages. Drop a file at public/photos/<name>.jpg (or .jpeg, .png, .webp) and it
+// shows up; until then a labelled box at the right size shows where it goes. Listed in README "Images".
+const PHOTO_DIR = path.join(__dirname, '..', 'public', 'photos');
+const SLOTS = {
+  hero: { w: 1200, h: 800, ratio: 'r3x2', what: 'Gym owner at the front desk with a phone, members training behind' },
+  'feature-members': { w: 800, h: 600, ratio: 'r4x3', what: 'Taking a new member\'s photo with a phone at reception' },
+  'feature-reminders': { w: 800, h: 600, ratio: 'r4x3', what: 'Phone showing a WhatsApp renewal reminder' },
+  'feature-desk': { w: 800, h: 600, ratio: 'r4x3', what: 'Laptop on the reception desk with the member list open' },
+  login: { w: 900, h: 1200, ratio: 'r3x4', what: 'Gym floor with racks and weights, warm light (shown on laptops beside log in and sign up)' },
+};
+function slot(name, alt = '') {
+  const s = SLOTS[name];
+  for (const ext of ['jpg', 'jpeg', 'png', 'webp']) {
+    const file = path.join(PHOTO_DIR, `${name}.${ext}`);
+    let st = null;
+    try { st = fs.statSync(file); } catch { /* not there yet */ }
+    if (st) {
+      return html`<img class="photo-slot ${s.ratio}" src="/static/photos/${name}.${ext}?v=${Math.round(st.mtimeMs)}" alt="${alt}" width="${s.w}" height="${s.h}" loading="lazy">`;
+    }
+  }
+  return html`<div class="photo-slot empty-slot ${s.ratio}" role="img" aria-label="${alt}">
+    <span><b>IMAGE: ${s.what}</b><br>${s.w} × ${s.h} · public/photos/${name}.jpg</span></div>`;
+}
 
 const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
 <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
@@ -20,6 +46,8 @@ const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidde
 <symbol id="i-camera" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h3l1.6-2.2h5.8L16.5 7h3A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="12" cy="13.3" r="3.6"/></g></symbol>
 <symbol id="i-upload" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></g></symbol>
 <symbol id="i-flip" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"/></g></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6v12M15 6v12"/></g></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></g></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>`;
 const icon = (name) => raw(`<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`);
@@ -39,21 +67,19 @@ function layout({
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=6">
-<script src="/static/app.js?v=6" defer></script>
+<link rel="preload" href="/static/fonts/mukta-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=7">
+<script src="/static/app.js?v=7" defer></script>
 ${headExtra}
 </head>
 <body class="${gym ? 'app' : 'site'}">
 ${raw(ICONS)}
 <header class="top">
   <a class="brand" href="${gym ? '/dashboard' : '/'}">${gym ? gym.name : brandName()}</a>
-  <div class="top-actions">
-    ${gym ? '' : html`<a class="btn small chalk" href="/login">${t(L, 'cta_login')}</a>`}
-  </div>
+  ${gym ? '' : html`<a class="top-link" href="/login">${t(L, 'cta_login')}</a>`}
 </header>
 ${bill && (bill.state === 'trial' || bill.state === 'grace') && active !== 'billing' ? html`<a class="banner pay" href="/billing">${bill.state === 'trial' ? t(L, 'bill_banner_trial', { n: bill.daysLeft }) : t(L, 'bill_banner_grace')} <u>${t(L, 'bill_banner_cta')}</u></a>` : ''}
-${gym && waLive === false ? html`<div class="banner">${t(L, 'test_mode_banner')}</div>` : ''}
+${gym && waLive === false ? html`<a class="banner" href="/settings#whatsapp">${t(L, 'test_mode_short')}</a>` : ''}
 <main>
 ${flash ? html`<div class="flash ${flash.type}" role="status">${flash.text}</div>` : ''}
 ${body}
@@ -65,9 +91,8 @@ ${fab ? html`<a class="fab" href="/members/new" aria-label="${t(L, 'add_title')}
   ${tab('/dashboard', 'nav_home', 'home', 'home')}
   ${tab('/members', 'nav_members', 'members', 'members')}
   ${tab('/checkin', 'nav_checkin', 'checkin', 'checkin')}
-  ${tab('/broadcast', 'nav_broadcast', 'broadcast', 'broadcast')}
   ${tab('/settings', 'nav_more', 'more', 'more')}
-  <a class="btn plate side-add" href="/members/new">${icon('plus')}<span>${t(L, 'add_title')}</span></a>
+  <a class="btn side-add" href="/members/new">${icon('plus')}<span>${t(L, 'add_title')}</span></a>
 </nav>` : html`
 <footer class="foot">
   <a href="/terms">${t(L, 'footer_terms')}</a>
@@ -79,73 +104,79 @@ ${fab ? html`<a class="fab" href="/members/new" aria-label="${t(L, 'add_title')}
 </html>`;
 }
 
-function landing(L) {
-  const feat = (n) => html`<li class="feature"><img src="/static/img/f${n}.svg" alt="" width="72" height="72" loading="lazy"><div><h3>${t(L, `f${n}_t`)}</h3><p>${t(L, `f${n}_d`)}</p></div></li>`;
+function landing(L, { price = 699, trialDays = 14 } = {}) {
+  const feat = (img, n, alt) => html`<li class="feature">${slot(img, alt)}<h3>${t(L, `f${n}_t`)}</h3><p>${t(L, `f${n}_d`)}</p></li>`;
   return html`
   <section class="hero">
     <div class="hero-text">
       <h1>${t(L, 'hero_title')}</h1>
       <p class="lead">${t(L, 'hero_sub')}</p>
-      <div class="hero-cta"><a class="btn big plate" href="/signup">${t(L, 'cta_create')}</a><a class="btn big ghost-light" href="/login">${t(L, 'cta_login')}</a></div>
+      <a class="btn big" href="/signup">${t(L, 'cta_start', { n: trialDays })}</a>
+      <p class="muted small">${t(L, 'hero_note', { price: inr(price) })}</p>
     </div>
-    <img class="hero-art" src="/static/img/hero.svg" alt="" width="640" height="420">
+    <div class="hero-art">${slot('hero', t(L, 'alt_hero'))}</div>
   </section>
   <section class="band">
-    <h2>${t(L, 'features_title')}</h2>
-    <ul class="features">${[1, 2, 3, 4, 5, 6].map(feat)}</ul>
+    <ul class="features">
+      ${feat('feature-members', 1, t(L, 'alt_members'))}
+      ${feat('feature-reminders', 2, t(L, 'alt_reminders'))}
+      ${feat('feature-desk', 7, t(L, 'alt_desk'))}
+    </ul>
   </section>
-  <section class="band">
-    <h2>${t(L, 'how_title')}</h2>
-    <ol class="steps"><li>${t(L, 'how1')}</li><li>${t(L, 'how2')}</li><li>${t(L, 'how3')}</li></ol>
+  <section class="band also">
+    <h2>${t(L, 'also_title')}</h2>
+    <p class="muted">${t(L, 'also_list')}</p>
   </section>
   <section class="band">
     <h2>${t(L, 'faq_title')}</h2>
     <div class="faq-list">${[1, 2, 3].map((n) => html`<details class="faq"><summary>${t(L, `faq${n}_q`)}</summary><p>${t(L, `faq${n}_a`)}</p></details>`)}</div>
   </section>
-  <section class="band end"><a class="btn big plate" href="/signup">${t(L, 'cta_create')}</a></section>`;
+  <section class="band end">
+    <h2>${t(L, 'end_title')}</h2>
+    <a class="btn big" href="/signup">${t(L, 'cta_start', { n: trialDays })}</a>
+  </section>`;
 }
 
 const errBox = (error) => (error ? html`<div class="flash error" role="alert">${error}</div>` : '');
+const authShell = (inner) => html`<div class="auth"><div class="auth-form">${inner}</div><div class="auth-art">${slot('login', '')}</div></div>`;
 
 function signupPage({
   L, csrf, values = {}, error,
 }) {
   const link = (href, key) => `<a href="${href}">${t(L, key)}</a>`;
-  return html`
-  <div class="narrow">
+  return authShell(html`
   <h1>${t(L, 'signup_title')}</h1>
+  <p class="muted">${t(L, 'signup_sub')}</p>
   ${errBox(error)}
-  <form method="post" action="/signup" class="form card">
+  <form method="post" action="/signup" class="form">
     <input type="hidden" name="_csrf" value="${csrf}">
     <label>${t(L, 'gym_name')}<input name="gym_name" required maxlength="80" autocomplete="organization" value="${values.gym_name}"></label>
-    <label>${t(L, 'city')}<input name="city" maxlength="60" value="${values.city}"></label>
     <label>${t(L, 'your_name')}<input name="owner_name" required maxlength="60" autocomplete="name" value="${values.owner_name}"></label>
     <label>${t(L, 'your_whatsapp')}<input name="owner_phone" required inputmode="tel" autocomplete="tel" placeholder="98765 43210" value="${values.owner_phone}"></label>
     <label>${t(L, 'email')}<input name="email" type="email" required maxlength="120" autocomplete="email" value="${values.email}"></label>
     <label>${t(L, 'password')}<input name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="${t(L, 'password_hint')}"></label>
+    <input type="hidden" name="city" value="${values.city}">
     <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-    <button class="btn">${t(L, 'cta_create')}</button>
+    <button class="btn big">${t(L, 'cta_create')}</button>
     <p class="muted small">${raw(t(L, 'agree_terms', { terms: link('/terms', 'footer_terms'), privacy: link('/privacy', 'footer_privacy') }))}</p>
-    <p class="muted">${t(L, 'have_account')} <a href="/login">${t(L, 'cta_login')}</a></p>
   </form>
-  </div>`;
+  <p class="switch">${t(L, 'have_account')} <a href="/login">${t(L, 'cta_login')}</a></p>`);
 }
 
 function loginPage({
   L, csrf, email, error,
 }) {
-  return html`
-  <div class="narrow">
+  return authShell(html`
   <h1>${t(L, 'login_title')}</h1>
   ${errBox(error)}
-  <form method="post" action="/login" class="form card">
+  <form method="post" action="/login" class="form">
     <input type="hidden" name="_csrf" value="${csrf}">
     <label>${t(L, 'email')}<input name="email" type="email" required autocomplete="email" value="${email}"></label>
     <label>${t(L, 'password')}<input name="password" type="password" required autocomplete="current-password"></label>
-    <button class="btn">${t(L, 'cta_login')}</button>
-    <p class="row between"><a href="/forgot">${t(L, 'forgot_link')}</a><span class="muted">${t(L, 'new_here')} <a href="/signup">${t(L, 'cta_create')}</a></span></p>
+    <button class="btn big">${t(L, 'cta_login')}</button>
+    <a class="small" href="/forgot">${t(L, 'forgot_link')}</a>
   </form>
-  </div>`;
+  <p class="switch">${t(L, 'new_here')} <a href="/signup">${t(L, 'cta_create')}</a></p>`);
 }
 
 function forgotPage({
@@ -200,56 +231,67 @@ function memberLine(L, m, today, days) {
   return t(L, n === 0 ? 'valid_till_today' : n === 1 ? 'valid_till_one' : 'valid_till', { date: fmtDate(m.end_date), n });
 }
 
-function memberRow(L, m, today, days) {
+// The plan a one-tap renew uses: the member's own plan, else one of the same length, else the first plan.
+function renewPlan(m, plans) {
+  return plans.find((p) => p.id === m.plan_id) || plans.find((p) => p.months === m.plan_months) || plans[0] || null;
+}
+
+function quickRenew(L, m, plans, csrf, cls = 'btn small') {
+  const p = renewPlan(m, plans);
+  if (!p) return '';
+  return html`<form method="post" action="/members/${m.id}/renew" class="inline quick" data-confirm="${t(L, 'renew_confirm', { name: m.name, plan: monthsText(L, p.months), price: inr(p.price) })}">
+    <input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="plan_id" value="${p.id}">
+    <button class="${cls}">${t(L, 'renew')}</button></form>`;
+}
+
+function memberRow(L, m, today, days, extra = '') {
   const st = memberState(m, today, days);
   return html`
   <li class="member">
     ${avatar(m, 'sm', st)}
     <div class="grow">
       <a class="name stretched" href="/members/${m.id}">${m.name}</a>
-      <div class="sub">${memberLine(L, m, today, days)}</div>
+      <div class="sub ${st}">${memberLine(L, m, today, days)}</div>
     </div>
-    ${stateChip(L, st)}
+    ${extra || stateChip(L, st)}
   </li>`;
 }
 
 function dashboard({
-  L, gym, today, stats, ending, expired, checkedIn, setup,
+  L, gym, today, stats, ending, expired, checkedIn, plans, csrf, total,
 }) {
   const days = gym.reminder_days;
-  const setupLeft = setup.filter((s) => !s.done).length;
+  if (!total) {
+    return html`
+    <section class="welcome">
+      <img src="/static/img/empty.svg" alt="" width="220" height="140">
+      <h1>${t(L, 'welcome_title', { name: gym.owner_name })}</h1>
+      <p class="muted">${t(L, 'welcome_sub')}</p>
+      <a class="btn big" href="/members/new">${t(L, 'members_empty_cta')}</a>
+      <p class="small"><a href="/settings#plans">${t(L, 'welcome_plans')}</a></p>
+    </section>`;
+  }
+  const attention = [...expired, ...ending];
+  const stat = (key, n, label) => html`<a class="stat ${key}" href="/members?state=${key}"><b>${n}</b><span>${label}</span></a>`;
   return html`
-  <div class="greet"><h1>${t(L, 'hello', { name: gym.owner_name })}</h1><p class="muted">${fmtDate(today)}</p></div>
-  ${setupLeft ? html`
-  <section class="card setup">
-    <h2>${t(L, 'setup_title')}</h2>
-    <ol>${setup.map((s) => html`<li class="${s.done ? 'done' : ''}"><a href="${s.href}">${t(L, s.key)}</a>${s.done ? html` <span class="chip active">${t(L, 'setup_done')}</span>` : ''}</li>`)}</ol>
-  </section>` : ''}
-  <div class="dash-top">
-  <div class="plates" role="list">
-    <a class="plate-stat active" role="listitem" href="/members?state=active"><span class="disc"><b>${stats.active}</b></span><span>${t(L, 'stat_active')}</span></a>
-    <a class="plate-stat ending" role="listitem" href="/members?state=ending"><span class="disc"><b>${stats.ending}</b></span><span>${t(L, 'stat_ending', { n: days })}</span></a>
-    <a class="plate-stat expired" role="listitem" href="/members?state=expired"><span class="disc"><b>${stats.expired}</b></span><span>${t(L, 'stat_expired')}</span></a>
-    <a class="plate-stat paused" role="listitem" href="/members?state=paused"><span class="disc"><b>${stats.paused}</b></span><span>${t(L, 'stat_paused')}</span></a>
+  <div class="head-row"><h1 class="page-title">${t(L, 'hello', { name: gym.owner_name })}</h1><a class="btn small ghost phone-only" href="/members/new">${icon('plus')}<span>${t(L, 'add_title')}</span></a></div>
+  <form class="search" method="get" action="/members" role="search">
+    <input name="q" type="search" placeholder="${t(L, 'search')}" aria-label="${t(L, 'search')}">
+  </form>
+  <div class="stats">
+    ${stat('active', stats.active, t(L, 'stat_active'))}
+    ${stat('ending', stats.ending, t(L, 'state_ending'))}
+    ${stat('expired', stats.expired, t(L, 'stat_expired'))}
   </div>
-  <div class="today">
-    <a href="/checkin"><b>${checkedIn}</b><span>${t(L, 'stat_checkins')}</span></a>
-    <div><b>${inr(stats.collected)}</b><span>${t(L, 'stat_collected')}</span></div>
-  </div>
-  </div>
+  <p class="muted small today-line">${t(L, 'today_line', { n: checkedIn, amount: inr(stats.collected) })}</p>
 
-  <div class="cols">
-  <section>
-  <h2>${t(L, 'ending_title')}</h2>
-  ${ending.length ? html`<ul class="list">${ending.map((m) => memberRow(L, m, today, days))}</ul>`
-    : html`<p class="empty">${t(L, 'ending_none', { n: days })}</p>`}
+  <section class="panel">
+    <h2>${t(L, 'attention_title')}</h2>
+    ${attention.length
+    ? html`<ul class="list">${attention.map((m) => memberRow(L, m, today, days, quickRenew(L, m, plans, csrf)))}</ul>`
+    : html`<p class="empty">${t(L, 'attention_none')}</p>`}
   </section>
-  <section>
-  <h2>${t(L, 'expired_title')}</h2>
-  ${expired.length ? html`<ul class="list">${expired.map((m) => memberRow(L, m, today, days))}</ul>`
-    : html`<p class="empty">${t(L, 'expired_none')}</p>`}
-  </section>
-  </div>`;
+  <p class="small quiet-links"><a href="/broadcast">${t(L, 'broadcast_link')}</a></p>`;
 }
 
 function membersPage({
@@ -257,7 +299,7 @@ function membersPage({
 }) {
   const tab = (key, label) => html`<a class="tab ${state === key ? 'on' : ''}" href="/members?state=${key}${q ? `&q=${encodeURIComponent(q)}` : ''}">${label} <span>${counts[key]}</span></a>`;
   return html`
-  <div class="row between page-head"><h1>${t(L, 'members_title')}</h1>${total ? html`<a class="small" href="/members.csv">${t(L, 'export_csv')}</a>` : ''}</div>
+  <h1 class="page-title">${t(L, 'members_title')}</h1>
   <form class="search" method="get" action="/members" role="search">
     <input type="hidden" name="state" value="${state}">
     <input name="q" type="search" placeholder="${t(L, 'search')}" value="${q}" aria-label="${t(L, 'search')}">
@@ -274,28 +316,15 @@ function planOption(L, p, selected) {
   return html`<option value="${p.id}" ${selected ? raw('selected') : ''}>${p.name}: ${monthsText(L, p.months)}, ${inr(p.price)}</option>`;
 }
 
-function memberForm({
-  L, csrf, plans, member, values = {}, error, today,
-}) {
-  const v = { join_date: today, ...member, ...values };
-  const editing = Boolean(member);
+function photoPicker(L, member) {
   return html`
-  <div class="narrow">
-  <h1>${editing ? t(L, 'edit_title', { name: member.name }) : t(L, 'add_title')}</h1>
-  ${errBox(error)}
-  <form method="post" enctype="multipart/form-data" class="form card"
-        action="${editing ? `/members/${member.id}/edit` : '/members'}?_csrf=${encodeURIComponent(csrf)}">
     <div class="photo-pick" data-photo-box>
-      ${member ? avatar(member, 'lg') : html`<span class="avatar lg empty" aria-hidden="true">${icon('plus')}</span>`}
-      <div class="photo-text">
-        <span class="photo-label">${t(L, 'photo')}</span>
-        <div class="photo-btns">
-          <button type="button" class="btn small" data-camera-open>${icon('camera')}<span>${t(L, 'take_photo')}</span></button>
-          <label class="btn ghost small file-btn">${icon('upload')}<span>${t(L, 'upload_photo')}</span><input type="file" name="photo" accept="image/*" data-photo-input></label>
-        </div>
-        <span class="muted small">${t(L, 'photo_hint')}</span>
-        <span class="small error-text" data-camera-msg role="status"></span>
+      ${member ? avatar(member, 'lg') : html`<span class="avatar lg empty" aria-hidden="true">${icon('camera')}</span>`}
+      <div class="photo-btns">
+        <button type="button" class="btn" data-camera-open>${icon('camera')}<span>${t(L, 'take_photo')}</span></button>
+        <label class="btn ghost file-btn">${icon('upload')}<span>${t(L, 'upload_photo')}</span><input type="file" name="photo" accept="image/*" data-photo-input></label>
       </div>
+      <span class="small error-text" data-camera-msg role="status"></span>
       <input type="file" accept="image/*" capture="user" class="camera-fallback" tabindex="-1" aria-hidden="true" data-camera-fallback>
     </div>
     <dialog class="camera" data-camera aria-label="${t(L, 'take_photo')}"
@@ -314,17 +343,39 @@ function memberForm({
         <button type="button" class="btn ghost-light small" data-camera-retake hidden>${t(L, 'retake')}</button>
         <button type="button" class="btn plate small" data-camera-use hidden>${t(L, 'use_photo')}</button>
       </div>
-    </dialog>
+    </dialog>`;
+}
+
+function memberForm({
+  L, csrf, plans, member, values = {}, error, today,
+}) {
+  const v = { join_date: today, ...member, ...values };
+  const editing = Boolean(member);
+  const chosen = String(v.plan_id || (plans[0] && plans[0].id));
+  return html`
+  <div class="narrow">
+  <a class="back" href="${editing ? `/members/${member.id}` : '/members'}">${icon('back')}<span>${editing ? member.name : t(L, 'members_title')}</span></a>
+  <h1 class="page-title">${editing ? t(L, 'edit_title', { name: member.name }) : t(L, 'add_title')}</h1>
+  ${errBox(error)}
+  <form method="post" enctype="multipart/form-data" class="form"
+        action="${editing ? `/members/${member.id}/edit` : '/members'}?_csrf=${encodeURIComponent(csrf)}">
+    ${photoPicker(L, member)}
     <label>${t(L, 'full_name')}<input name="name" required maxlength="80" autocomplete="off" value="${v.name}"></label>
     <label>${t(L, 'whatsapp_no')}<input name="phone" required inputmode="tel" placeholder="98765 43210" value="${v.phone ? fmtPhone(v.phone) : v.phone_raw}"></label>
-    ${editing ? html`<label>${t(L, 'valid_till_label')}<input name="end_date" type="date" required value="${v.end_date}"></label>` : html`
-    <label>${t(L, 'join_date')}<input name="join_date" type="date" required value="${v.join_date}"></label>
-    <label>${t(L, 'plan')}
-      <select name="plan_id" required>${plans.map((p) => planOption(L, p, String(v.plan_id) === String(p.id)))}</select>
-    </label>
-    <label>${t(L, 'fee_paid')}<input name="fee" type="number" min="0" max="1000000" step="1" placeholder="${t(L, 'fee_hint')}" value="${v.fee_raw}"></label>`}
-    <label>${t(L, 'notes')}<textarea name="notes" maxlength="500" rows="2">${v.notes}</textarea></label>
-    <button class="btn">${editing ? t(L, 'save_changes') : t(L, 'add_title')}</button>
+    ${editing ? html`<label>${t(L, 'valid_till_label')}<input name="end_date" type="date" required value="${v.end_date}"></label>
+    <label>${t(L, 'notes')}<textarea name="notes" maxlength="500" rows="2">${v.notes}</textarea></label>` : html`
+    <fieldset class="plans">
+      <legend>${t(L, 'plan')}</legend>
+      ${plans.map((p) => html`<label class="plan-pick"><input type="radio" name="plan_id" value="${p.id}" ${String(p.id) === chosen ? raw('checked') : ''} required>
+        <span><b>${monthsText(L, p.months)}</b><em>${inr(p.price)}</em></span></label>`)}
+    </fieldset>
+    <details class="more" ${values.fee_raw || values.notes || (values.join_date && values.join_date !== today) ? raw('open') : ''}>
+      <summary>${t(L, 'more_options')}</summary>
+      <label>${t(L, 'join_date')}<input name="join_date" type="date" required value="${v.join_date}"></label>
+      <label>${t(L, 'fee_paid')}<input name="fee" type="number" min="0" max="1000000" step="1" placeholder="${t(L, 'fee_hint')}" value="${v.fee_raw}"></label>
+      <label>${t(L, 'notes')}<textarea name="notes" maxlength="500" rows="2">${v.notes}</textarea></label>
+    </details>`}
+    <button class="btn big">${editing ? t(L, 'save_changes') : t(L, 'add_title')}</button>
   </form>
   </div>`;
 }
@@ -335,58 +386,65 @@ function memberPage({
   const st = memberState(m, today, gym.reminder_days);
   const left = daysLeft(m, today);
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
+  const p = renewPlan(m, plans);
+  const post = (action, label, cls = 'btn ghost') => html`<form method="post" action="/members/${m.id}/${action}" class="inline">${hidden}<button class="${cls}">${label}</button></form>`;
+  let status = '';
+  if (st === 'paused') status = t(L, 'paused_since', { date: fmtDate(m.paused_on) });
+  else if (st === 'expired') status = t(L, 'expired_on', { date: fmtDate(m.end_date) });
+  else status = `${t(L, 'valid_till_label')} ${fmtDate(m.end_date)} · ${left === 0 ? t(L, 'last_day') : t(L, left === 1 ? 'days_left_one' : 'days_left', { n: left })}`;
+  let main = '';
+  if (st === 'paused') main = post('resume', t(L, 'resume'), 'btn big');
+  else if (st === 'expired' || st === 'ending') main = p ? quickRenew(L, m, plans, csrf, 'btn big') : '';
+  else main = post('checkin', t(L, 'checkin_today'), 'btn big');
   return html`
   <a class="back" href="/members">${icon('back')}<span>${t(L, 'members_title')}</span></a>
   <div class="split">
   <div class="split-main">
-  <div class="profile">
-    ${avatar(m, 'lg', st)}
-    <div>
+    <div class="profile">
+      ${avatar(m, 'lg', st)}
       <h1>${m.name}</h1>
-      ${stateChip(L, st)}
-      <p><a class="wa" href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${icon('chat')}<span>${fmtPhone(m.phone)}</span></a></p>
+      <p class="status ${st}">${stateChip(L, st)} <span>${status}</span></p>
+    </div>
+    <div class="primary">${main}
+      ${p && (st === 'expired' || st === 'ending') ? html`<p class="muted small">${t(L, 'renew_will', { plan: monthsText(L, p.months), price: inr(p.price) })}</p>` : ''}
+      ${st === 'paused' ? html`<p class="muted small">${t(L, 'resume_hint')}</p>` : ''}
+    </div>
+    <div class="quick-actions">
+      <a class="qa" href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${icon('chat')}<span>${t(L, 'whatsapp')}</span></a>
+      ${st === 'ending' || st === 'expired' ? html`<form method="post" action="/members/${m.id}/remind" class="inline">${hidden}<button class="qa">${icon('broadcast')}<span>${t(L, 'remind_short')}</span></button></form>` : ''}
+      ${st === 'active' || st === 'ending' ? html`<form method="post" action="/members/${m.id}/pause" class="inline">${hidden}<button class="qa">${icon('pause')}<span>${t(L, 'pause_short')}</span></button></form>` : ''}
+      <a class="qa" href="/members/${m.id}/edit">${icon('edit')}<span>${t(L, 'edit')}</span></a>
     </div>
   </div>
-  <dl class="facts card">
-    <dt>${t(L, 'joined')}</dt><dd>${fmtDate(m.join_date)}</dd>
-    <dt>${t(L, 'plan')}</dt><dd>${monthsText(L, m.plan_months)}, ${inr(m.fee)}</dd>
-    <dt>${t(L, 'valid_till_label')}</dt><dd>${fmtDate(m.end_date)}${st === 'paused' ? '' : st === 'expired' ? ` (${t(L, 'expired_word')})` : ` (${left === 0 ? t(L, 'last_day') : t(L, left === 1 ? 'days_left_one' : 'days_left', { n: left })})`}</dd>
-    ${st === 'paused' ? html`<dt>${t(L, 'state_paused')}</dt><dd>${fmtDate(m.paused_on)}</dd>` : ''}
-    ${m.notes ? html`<dt>${t(L, 'notes')}</dt><dd>${m.notes}</dd>` : ''}
-  </dl>
-
-  <div class="actions">
-    ${st === 'paused'
-    ? html`<form method="post" action="/members/${m.id}/resume">${hidden}<button class="btn">${t(L, 'resume')}</button></form>
-       <p class="muted small">${t(L, 'resume_hint')}</p>`
-    : html`${st !== 'expired' ? html`<form method="post" action="/members/${m.id}/checkin">${hidden}<button class="btn">${t(L, 'checkin_today')}</button></form>` : ''}
-       <form method="post" action="/members/${m.id}/pause">${hidden}<button class="btn ghost">${t(L, 'pause')}</button></form>
-       ${st === 'ending' || st === 'expired' ? html`<form method="post" action="/members/${m.id}/remind">${hidden}<button class="btn ghost">${t(L, 'remind_now')}</button></form>` : ''}`}
-    <a class="btn ghost" href="/members/${m.id}/edit">${t(L, 'edit')}</a>
-  </div>
-  </div>
   <div class="split-side">
-
-  ${st === 'paused' ? '' : html`
-  <h2>${t(L, 'renew')}</h2>
-  <form method="post" action="/members/${m.id}/renew" class="form card">
-    ${hidden}
-    <label>${t(L, 'plan')}<select name="plan_id">${plans.map((p) => planOption(L, p, p.months === m.plan_months))}</select></label>
-    <label>${t(L, 'amount_received')}<input name="amount" type="number" min="0" max="1000000" step="1" placeholder="${t(L, 'plan_price')}"></label>
-    <button class="btn">${t(L, 'renew_btn')}</button>
-    <p class="muted small">${m.end_date >= today ? t(L, 'renew_from', { date: fmtDate(addDays(m.end_date, 1)) }) : t(L, 'renew_today')}</p>
-  </form>`}
-
-  <h2>${t(L, 'payments')}</h2>
-  ${payments.length ? html`<ul class="list plain">${payments.map((p) => html`<li>${fmtDate(p.paid_on)}: <b>${inr(p.amount)}</b>, ${monthsText(L, p.months)} <span class="muted">${p.note}</span></li>`)}</ul>`
+    <dl class="facts">
+      <dt>${t(L, 'whatsapp_no')}</dt><dd>${fmtPhone(m.phone)}</dd>
+      <dt>${t(L, 'plan')}</dt><dd>${monthsText(L, m.plan_months)}, ${inr(m.fee)}</dd>
+      <dt>${t(L, 'joined')}</dt><dd>${fmtDate(m.join_date)}</dd>
+      ${m.notes ? html`<dt>${t(L, 'notes')}</dt><dd>${m.notes}</dd>` : ''}
+    </dl>
+    ${st === 'paused' ? '' : html`
+    <details class="more">
+      <summary>${t(L, 'renew_other')}</summary>
+      <form method="post" action="/members/${m.id}/renew" class="form">
+        ${hidden}
+        <label>${t(L, 'plan')}<select name="plan_id">${plans.map((x) => planOption(L, x, p && x.id === p.id))}</select></label>
+        <label>${t(L, 'amount_received')}<input name="amount" type="number" min="0" max="1000000" step="1" placeholder="${t(L, 'plan_price')}"></label>
+        <button class="btn">${t(L, 'renew_btn')}</button>
+        <p class="muted small">${m.end_date >= today ? t(L, 'renew_from', { date: fmtDate(addDays(m.end_date, 1)) }) : t(L, 'renew_today')}</p>
+      </form>
+    </details>`}
+    <details class="more">
+      <summary>${t(L, 'history')}</summary>
+      <h3>${t(L, 'payments')}</h3>
+      ${payments.length ? html`<ul class="list plain">${payments.map((x) => html`<li>${fmtDate(x.paid_on)}: <b>${inr(x.amount)}</b>, ${monthsText(L, x.months)} <span class="muted">${x.note}</span></li>`)}</ul>`
     : html`<p class="empty">${t(L, 'no_payments')}</p>`}
-
-  <h2>${t(L, 'last_visits')}</h2>
-  ${checkins.length ? html`<p>${checkins.map((c) => fmtDate(c.day)).join(', ')}</p>` : html`<p class="empty">${t(L, 'no_visits')}</p>`}
-
-  <form method="post" action="/members/${m.id}/delete" class="danger-zone" data-confirm="${t(L, 'confirm_delete')}">
-    ${hidden}<button class="link danger">${t(L, 'delete_member')}</button>
-  </form>
+      <h3>${t(L, 'last_visits')}</h3>
+      ${checkins.length ? html`<p>${checkins.map((c) => fmtDate(c.day)).join(', ')}</p>` : html`<p class="empty">${t(L, 'no_visits')}</p>`}
+    </details>
+    <form method="post" action="/members/${m.id}/delete" class="danger-zone" data-confirm="${t(L, 'confirm_delete')}">
+      ${hidden}<button class="link danger">${t(L, 'delete_member')}</button>
+    </form>
   </div>
   </div>`;
 }
@@ -395,8 +453,8 @@ function checkinPage({
   L, members, today, csrf, q, done,
 }) {
   return html`
-  <h1>${t(L, 'checkin_title')}</h1>
-  <p class="muted">${fmtDate(today)} · ${t(L, 'checked_in_count', { n: done.size })}</p>
+  <h1 class="page-title">${t(L, 'checkin_title')}</h1>
+  <p class="muted">${t(L, 'checked_in_count', { n: done.size })}</p>
   <form class="search" method="get" action="/checkin" role="search">
     <input name="q" type="search" placeholder="${t(L, 'search')}" value="${q}" aria-label="${t(L, 'search')}" autofocus>
   </form>
@@ -405,7 +463,7 @@ function checkinPage({
     const st = memberState(m, today);
     return html`<li class="member">
       ${avatar(m, 'sm', st)}
-      <div class="grow"><span class="name">${m.name}</span><div class="muted small">${fmtPhone(m.phone)}</div></div>
+      <div class="grow"><span class="name">${m.name}</span><div class="sub">${fmtPhone(m.phone)}</div></div>
       ${done.has(m.id) ? html`<span class="chip active">${t(L, 'in_word')}</span>`
     : st === 'expired' || st === 'paused' ? stateChip(L, st)
       : html`<form method="post" action="/members/${m.id}/checkin?back=checkin"><input type="hidden" name="_csrf" value="${csrf}"><button class="btn small">${t(L, 'checkin_btn')}</button></form>`}
@@ -455,9 +513,10 @@ function settingsPage({
 }) {
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
   return html`
-  <h1>${t(L, 'nav_more')}</h1>
+  <h1 class="page-title">${t(L, 'nav_more')}</h1>
   <ul class="menu">
     ${billingOn ? html`<li><a href="/billing">${icon('checkin')}<span>${t(L, 'nav_billing')}</span></a></li>` : ''}
+    <li><a href="/broadcast">${icon('broadcast')}<span>${t(L, 'nav_broadcast')}</span></a></li>
     <li><a href="/messages">${icon('chat')}<span>${t(L, 'nav_messages')}</span></a></li>
     <li><a href="/members.csv">${icon('members')}<span>${t(L, 'export_csv')}</span></a></li>
     ${isAdmin ? html`<li><a href="/admin">${icon('home')}<span>Admin</span></a></li>` : ''}
