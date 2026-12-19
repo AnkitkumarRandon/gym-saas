@@ -62,7 +62,7 @@ For a real launch, point a domain at the server, add an nginx site that proxies 
 
 ## Before public launch (needs you)
 
-1. **Domain and HTTPS**: point a domain (for example a subdomain of your site) at the VPS, then follow `deploy/nginx-site.conf.example`. Until then the app runs on plain http at the server IP, which is fine for demos but not for real gyms.
+1. **Domain and HTTPS**: point a domain (for example a subdomain of your site) at the VPS, then run on the server `curl -fsSL https://raw.githubusercontent.com/AnkitkumarRandon/gym-saas/main/deploy/domain.sh | bash -s your.domain.in`. It adds one nginx site, gets a Let's Encrypt certificate (it asks you to agree to Let's Encrypt's terms), and switches the app to https. `deploy/nginx-site.conf.example` shows the same setup by hand. Until then the app runs on plain http at the server IP, which is fine for demos but not for real gyms.
 2. **Email for password resets**: create a mailbox (for example in Hostinger) and fill the `SMTP_*` lines in `/var/www/gym-saas/.env`. Until then reset links only appear in `pm2 logs gym-saas`.
 3. **WhatsApp Business**: a WhatsApp Business Cloud API number, token and approved templates (English and Hindi), then `WHATSAPP_PROVIDER=cloud`.
 4. **Legal text**: read `/terms` and `/privacy` (in `src/legal.js`), fill `BUSINESS_NAME`, `BUSINESS_ADDRESS`, `CONTACT_EMAIL`, the city and hosting location, ideally with a lawyer's review.
