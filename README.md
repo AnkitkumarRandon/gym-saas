@@ -49,16 +49,17 @@ The sending code is one small adapter (`src/whatsapp.js`), so another provider (
 
 ## Deploying on a VPS (Ubuntu 24.04)
 
+On the server (Hostinger: VPS > Browser terminal), as root:
+
 ```bash
-# Node 22 LTS
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs
-git clone https://github.com/AnkitkumarRandon/gym-saas.git && cd gym-saas
-npm ci --omit=dev
-cp .env.example .env   # SESSION_SECRET=$(openssl rand -hex 32), COOKIE_SECURE=true, TRUST_PROXY=true, DATA_DIR=/var/lib/gymdesk
-sudo npm i -g pm2 && pm2 start npm --name gymdesk -- start && pm2 save
+curl -fsSL https://raw.githubusercontent.com/AnkitkumarRandon/gym-saas/main/deploy/install.sh | bash
 ```
 
-Put nginx in front (proxy to `127.0.0.1:3000`, `client_max_body_size 15m;`) with a Let's Encrypt certificate. Back up `DATA_DIR` (database and photos) regularly.
+`deploy/install.sh` needs Node 22.13+ (it never upgrades Node), clones the app to `/var/www/gym-saas`, keeps the database and photos in `/var/lib/gym-saas`, creates `.env` once with a random `SESSION_SECRET`, picks a free port from 3100, starts it in pm2 as `gym-saas` (other pm2 apps are left alone), and prints the address. Run it again to update. nginx is not touched.
+
+Auto-deploy: `.github/workflows/deploy.yml` runs the tests and then the same script over SSH on every push to main, once the repository has the secrets `VPS_HOST`, `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS`. Without them the deploy step is skipped.
+
+For a real launch, point a domain at the server, add an nginx site that proxies to the app's port with `client_max_body_size 15m;`, get a Let's Encrypt certificate, and set `COOKIE_SECURE=true` and `TRUST_PROXY=true` in `.env`. Back up `/var/lib/gym-saas` (database and photos) regularly.
 
 ## Not built yet
 

@@ -1,0 +1,48 @@
+name: Deploy to VPS
+
+# Runs deploy/install.sh on the VPS after every push to main.
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+#   VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS   (the same kind ReelStack's deploy uses)
+# Without them the deploy job is skipped; the install command can be run on the server by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when the VPS secrets are not set
+        if: env.VPS_HOST == ''
+        run: echo "VPS_HOST is not set, so nothing was deployed. See README > Deploying."
+      - name: Run the install script on the VPS
+        if: env.VPS_HOST != ''
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "root@$VPS_HOST" 'bash -s' < deploy/install.sh
