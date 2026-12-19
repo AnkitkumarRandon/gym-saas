@@ -9,13 +9,17 @@ const sharp = require('sharp');
 const { openDb } = require('../src/db');
 const { createApp } = require('../src/app');
 const { createWhatsApp } = require('../src/whatsapp');
+const { createMailer } = require('../src/mailer');
 
 test('owner flow works end to end', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-'));
   const db = openDb(':memory:');
   const wa = createWhatsApp({ WHATSAPP_PROVIDER: 'dryrun' }, { logger: { log() {} } });
   let today = '2026-12-19';
-  const app = createApp({ db, wa, dataDir, sessionSecret: 'test', today: () => today });
+  const mailer = createMailer({}, { logger: { log() {}, error() {} } });
+  const app = createApp({
+    db, wa, mailer, dataDir, sessionSecret: 'test', today: () => today, logger: { log() {}, error() {} },
+  });
   const server = app.listen(0);
   t.after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}`;

@@ -1,0 +1,170 @@
+'use strict';
+// Launch hardening: password reset, sessions, rate limits, CSV, language, admin, migrations, backups.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { openDb } = require('../src/db');
+const { createApp } = require('../src/app');
+const { createWhatsApp } = require('../src/whatsapp');
+const { backupDb } = require('../src/backups');
+const M = require('../src/members');
+
+const quiet = { log() {}, error() {} };
+
+function start(t, extra = {}) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-'));
+  const db = openDb(':memory:');
+  const mails = [];
+  const mailer = { live: false, send: async (m) => { mails.push(m); return { status: 'dry_run' }; } };
+  const app = createApp({
+    db, wa: createWhatsApp({}, { logger: quiet }), mailer, dataDir, sessionSecret: 's'.repeat(40),
+    today: () => '2026-12-20', logger: quiet, appUrl: 'https://gym.example', ...extra,
+  });
+  const server = app.listen(0);
+  t.after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  function client() {
+    let cookie = '';
+    const go = async (url, opts = {}) => {
+      const res = await fetch(base + url, { redirect: 'manual', ...opts, headers: { cookie, ...(opts.headers || {}) } });
+      const set = res.headers.getSetCookie();
+      if (set.length) {
+        const jar = Object.fromEntries(cookie.split('; ').filter(Boolean).map((c) => c.split('=')));
+        set.forEach((c) => { const [kv] = c.split(';'); const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); });
+        cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+      }
+      return res;
+    };
+    const csrf = async (url) => (await (await go(url)).text()).match(/name="_csrf" value="([a-f0-9]+)"/)[1];
+    const post = async (url, fields) => go(url, {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString(),
+    });
+    return { go, csrf, post };
+  }
+  async function signup(c, email = 'owner@example.com') {
+    const token = await c.csrf('/signup');
+    return c.post('/signup', {
+      _csrf: token, gym_name: 'Iron Den', owner_name: 'Ravi', owner_phone: '9999999999', email, password: 'secret123',
+    });
+  }
+  return { db, mails, client, signup };
+}
+
+test('password reset by email link, once, and it logs out other devices', async (t) => {
+  const { db, mails, client, signup } = start(t);
+  const a = client();
+  await signup(a);
+  assert.equal((await a.go('/dashboard')).status, 200);
+
+  const b = client();
+  let token = await b.csrf('/forgot');
+  let res = await b.post('/forgot', { _csrf: token, email: 'nobody@example.com' });
+  assert.match(await res.text(), /reset link is on its way/);
+  assert.equal(mails.length, 0, 'no email for unknown accounts, same page shown');
+  res = await b.post('/forgot', { _csrf: token, email: 'Owner@Example.com' });
+  assert.equal(mails.length, 1);
+  const link = mails[0].text.match(/https:\/\/gym\.example\/reset\/([a-f0-9]{64})/);
+  assert.ok(link, 'email holds the reset link');
+  assert.equal(db.prepare('SELECT token_hash FROM password_resets').get().token_hash.length, 64, 'only a hash is stored');
+
+  res = await b.post(`/reset/${link[1]}`, { _csrf: token, password: 'short' });
+  assert.equal(res.status, 400);
+  res = await b.post(`/reset/${link[1]}`, { _csrf: token, password: 'brandnew123' });
+  assert.equal(res.headers.get('location'), '/login');
+  assert.equal((await b.go(`/reset/${link[1]}`)).status, 400, 'link works once');
+
+  assert.equal((await a.go('/dashboard')).headers.get('location'), '/login', 'old session logged out');
+  token = await b.csrf('/login');
+  res = await b.post('/login', { _csrf: token, email: 'owner@example.com', password: 'brandnew123' });
+  assert.equal(res.headers.get('location'), '/dashboard');
+});
+
+test('login is rate limited and wrong passwords are refused', async (t) => {
+  const { client, signup } = start(t);
+  await signup(client());
+  const c = client();
+  const token = await c.csrf('/login');
+  let res;
+  for (let i = 0; i < 10; i += 1) res = await c.post('/login', { _csrf: token, email: 'owner@example.com', password: 'wrong-pass' });
+  assert.equal(res.status, 401);
+  res = await c.post('/login', { _csrf: token, email: 'owner@example.com', password: 'secret123' });
+  assert.equal(res.status, 429);
+});
+
+test('CSV export, language switch, security headers, legal and error pages', async (t) => {
+  const { db, client, signup } = start(t);
+  const c = client();
+  await signup(c);
+  const gymId = db.prepare('SELECT id FROM gyms').get().id;
+  M.createMember(db, gymId, { name: '=HYPERLINK("x")', phone: '919876543210', join_date: '2026-12-01', plan_months: 1, fee: 800 });
+
+  let res = await c.go('/members.csv');
+  const csv = await res.text();
+  assert.match(res.headers.get('content-type'), /text\/csv/);
+  assert.match(csv, /"'=HYPERLINK\(""x""\)"/, 'formula cells are neutralised');
+
+  res = await c.go('/lang/hi', { headers: { referer: 'http://evil.example/x' } });
+  assert.equal(res.headers.get('location'), '/', 'never redirects off-site');
+  assert.match(await (await c.go('/dashboard')).text(), /नमस्ते, Ravi/);
+
+  res = await c.go('/terms');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal((await c.go('/privacy')).status, 200);
+  assert.equal((await c.go('/nope')).status, 404);
+  assert.equal((await c.go('/admin')).status, 404, 'admin hidden from normal owners');
+  assert.equal((await c.go('/healthz')).status, 200);
+});
+
+test('admin page lists gyms for ADMIN_EMAILS only', async (t) => {
+  const { client, signup } = start(t, { adminEmails: ['boss@example.com'] });
+  const owner = client();
+  await signup(owner, 'other@example.com');
+  const boss = client();
+  await signup(boss, 'boss@example.com');
+  const res = await boss.go('/admin');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /other@example\.com/);
+  assert.equal((await owner.go('/admin')).status, 404);
+});
+
+test('changing the password keeps this device and logs out the others', async (t) => {
+  const { client, signup } = start(t);
+  const a = client();
+  await signup(a);
+  const b = client();
+  let token = await b.csrf('/login');
+  await b.post('/login', { _csrf: token, email: 'owner@example.com', password: 'secret123' });
+  token = await a.csrf('/settings');
+  await a.post('/settings/password', { _csrf: token, current: 'secret123', password: 'another-pass1' });
+  assert.equal((await a.go('/dashboard')).status, 200);
+  assert.equal((await b.go('/dashboard')).headers.get('location'), '/login');
+});
+
+test('an existing first-release database is upgraded in place', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gymdb-'));
+  const file = path.join(dir, 'gym.db');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE gyms (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, city TEXT, owner_name TEXT NOT NULL,
+    owner_phone TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
+    reminder_days INTEGER NOT NULL DEFAULT 3, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+    INSERT INTO gyms (name, owner_name, owner_phone, email, password_hash) VALUES ('Old Gym', 'A', '919999999999', 'a@b.in', 'x');`);
+  old.close();
+  const db = openDb(file);
+  const g = db.prepare('SELECT * FROM gyms').get();
+  assert.equal(g.session_version, 1);
+  assert.equal(g.lang, 'en');
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '1');
+  openDb(file).close(); // running again changes nothing
+
+  const b1 = backupDb(db, dir, '2026-12-20');
+  assert.ok(fs.existsSync(b1));
+  const copy = new DatabaseSync(b1);
+  assert.equal(copy.prepare('SELECT name FROM gyms').get().name, 'Old Gym');
+  copy.close();
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});

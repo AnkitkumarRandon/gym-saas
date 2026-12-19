@@ -10,311 +10,476 @@ const bcrypt = require('bcryptjs');
 
 const { DEFAULT_PLANS, tx } = require('./db');
 const {
-  todayIST, normalizePhone, isDate, planEnd, html, fmtDate,
+  todayIST, normalizePhone, isDate, planEnd, fmtDate, fmtPhone, html,
 } = require('./util');
 const {
   memberState, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn,
 } = require('./members');
 const { savePhoto, photoPath, deletePhoto } = require('./photos');
 const { sendAndLog } = require('./whatsapp');
+const { remindMember } = require('./reminders');
+const {
+  createLimiter, limit, requestLogger, securityHeaders,
+} = require('./security');
+const { t, LANGS } = require('./i18n');
+const legal = require('./legal');
 const V = require('./views');
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// Compared against when the email is unknown, so login timing doesn't reveal which emails have accounts.
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 11);
 
 /**
  * @param {object} deps
  * @param {import('node:sqlite').DatabaseSync} deps.db
- * @param {object} deps.wa        WhatsApp adapter from createWhatsApp()
- * @param {string} deps.dataDir   where photos are stored
+ * @param {object} deps.wa       WhatsApp adapter from createWhatsApp()
+ * @param {object} deps.mailer   from createMailer()
+ * @param {string} deps.dataDir  where photos are stored
  * @param {string} deps.sessionSecret
- * @param {boolean} [deps.cookieSecure]
- * @param {() => string} [deps.today]  injectable clock for tests
+ * @param {string} [deps.appUrl] public address, used in password-reset emails
+ * @param {string[]} [deps.adminEmails] owner accounts that may open /admin
+ * @param {() => string} [deps.today] injectable clock for tests
  */
 function createApp({
-  db, wa, dataDir, sessionSecret, cookieSecure = false, trustProxy = false, today = todayIST,
+  db, wa, mailer, dataDir, sessionSecret, cookieSecure = false, trustProxy = false, today = todayIST,
+  appUrl = '', adminEmails = [], logger = console,
 }) {
   const app = express();
   if (trustProxy) app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  app.use((req, res, next) => {
-    res.set('X-Content-Type-Options', 'nosniff');
-    res.set('X-Frame-Options', 'DENY');
-    res.set('Referrer-Policy', 'same-origin');
-    next();
-  });
+  app.use(securityHeaders);
   app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '7d' }));
-  app.use(express.urlencoded({ extended: false, limit: '100kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '100kb', parameterLimit: 300 }));
   app.use(cookieSession({
     name: 'gymdesk', keys: [sessionSecret], httpOnly: true, sameSite: 'lax', secure: cookieSecure,
     maxAge: 30 * 24 * 3600 * 1000,
   }));
 
-  // CSRF: a random token per session, required on every POST (form field, or ?_csrf= for photo uploads).
+  // Page language: chosen with the footer switch, else the browser's language.
   app.use((req, res, next) => {
-    if (!req.session.csrf) req.session.csrf = crypto.randomBytes(18).toString('hex');
-    if (req.method === 'POST') {
-      const sent = (req.body && req.body._csrf) || req.query._csrf;
-      if (!sent || sent !== req.session.csrf) return res.status(403).send('This form expired. Go back, reload the page and try again.');
-    }
-    return next();
-  });
-
-  // Load the logged-in gym.
-  app.use((req, res, next) => {
-    req.gym = req.session.gymId ? db.prepare('SELECT * FROM gyms WHERE id = ?').get(req.session.gymId) : null;
-    if (req.session.gymId && !req.gym) req.session.gymId = null;
+    const chosen = req.session.lang;
+    req.L = LANGS.includes(chosen) ? chosen : /^hi\b/i.test(req.get('Accept-Language') || '') ? 'hi' : 'en';
     next();
   });
+
+  // Logged-in gym. Changing the password bumps session_version, which logs out every other device.
+  app.use((req, res, next) => {
+    req.gym = null;
+    if (req.session.gymId) {
+      const g = db.prepare('SELECT * FROM gyms WHERE id = ?').get(req.session.gymId);
+      if (g && g.session_version === req.session.sv) req.gym = g;
+      else req.session.gymId = null;
+    }
+    next();
+  });
+  app.use(requestLogger({ logger }));
 
   function render(req, res, title, body, status = 200) {
     const flash = req.session.flash;
     req.session.flash = null;
     res.status(status).type('html').send(String(V.layout({
-      title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live,
+      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live,
     })));
   }
-  function flash(req, text, type = 'ok') { req.session.flash = { text, type }; }
-  function auth(req, res, next) {
-    if (!req.gym) return res.redirect('/login');
-    return next();
-  }
-  const plansOf = (gymId) => db.prepare('SELECT * FROM plans WHERE gym_id = ? AND active = 1 ORDER BY months, price').all(gymId);
-  const memberOr404 = (req, res) => {
-    const m = getMember(db, req.gym.id, req.params.id);
-    if (!m) render(req, res, 'Not found', V.notFound(), 404);
-    return m;
+  const flash = (req, text, type = 'ok') => { req.session.flash = { text, type }; };
+  const alertBox = (text) => html`<div class="flash error" role="alert">${text}</div><p><a href="/">${t('en', 'back_home')}</a></p>`;
+  const tooMany = (req, res) => {
+    res.set('Retry-After', '600');
+    return render(req, res, '', alertBox(t(req.L, 'err_too_many')), 429);
   };
 
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: 12 * 1024 * 1024, files: 1 },
-    fileFilter: (req, file, cb) => cb(null, /^image\//.test(file.mimetype)),
-  }).single('photo');
-  const withUpload = (req, res, next) => upload(req, res, (err) => {
-    if (err) {
-      flash(req, err.code === 'LIMIT_FILE_SIZE' ? 'That photo is too big (12 MB max).' : 'The photo could not be uploaded.', 'error');
-      return res.redirect(req.get('Referer') || '/members');
+  // CSRF: a random token per session, required on every POST (form field, or ?_csrf= for photo uploads).
+  app.use((req, res, next) => {
+    if (!req.session.csrf) req.session.csrf = crypto.randomBytes(18).toString('hex');
+    if (req.method === 'POST') {
+      const sent = String((req.body && req.body._csrf) || req.query._csrf || '');
+      const ok = sent.length === req.session.csrf.length
+        && crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(req.session.csrf));
+      if (!ok) return render(req, res, '', alertBox(t(req.L, 'err_form_expired')), 403);
     }
     return next();
   });
 
+  // Rate limits (per IP, in memory).
+  const limits = {
+    anyPost: createLimiter({ max: 120, windowMs: 60 * 1000 }),
+    login: createLimiter({ max: 10, windowMs: 15 * 60 * 1000 }),
+    signup: createLimiter({ max: 5, windowMs: 60 * 60 * 1000 }),
+    forgot: createLimiter({ max: 5, windowMs: 60 * 60 * 1000 }),
+    broadcast: createLimiter({ max: 10, windowMs: 60 * 60 * 1000 }),
+  };
+  app.use((req, res, next) => (req.method !== 'POST' || limits.anyPost.hit(req.ip) ? next() : tooMany(req, res)));
+
+  const auth = (req, res, next) => (req.gym ? next() : res.redirect('/login'));
+  const plansOf = (gymId) => db.prepare('SELECT * FROM plans WHERE gym_id = ? AND active = 1 ORDER BY months, price').all(gymId);
+  const memberOr404 = (req, res) => {
+    const m = getMember(db, req.gym.id, req.params.id);
+    if (!m) render(req, res, '', V.errorPage(req.L, 404), 404);
+    return m;
+  };
+  const hiEn = (req, hi, en) => (req.L === 'hi' ? hi : en);
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 12 * 1024 * 1024, files: 1, fields: 20 },
+    fileFilter: (req, file, cb) => cb(null, /^image\//.test(file.mimetype)),
+  }).single('photo');
+  const withUpload = (req, res, next) => upload(req, res, (e) => {
+    if (e) {
+      flash(req, e.code === 'LIMIT_FILE_SIZE'
+        ? hiEn(req, 'फ़ोटो बहुत बड़ी है (ज़्यादा से ज़्यादा 12 MB)।', 'That photo is too big (12 MB max).')
+        : hiEn(req, 'फ़ोटो अपलोड नहीं हो सकी।', 'The photo could not be uploaded.'), 'error');
+      return res.redirect('/members');
+    }
+    return next();
+  });
+
+  function login(req, gym) {
+    req.session.gymId = gym.id;
+    req.session.sv = gym.session_version;
+    req.session.csrf = crypto.randomBytes(18).toString('hex'); // new token after login
+    db.prepare("UPDATE gyms SET last_login_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(gym.id);
+  }
+
   // ---------- public ----------
-  app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.get('/healthz', (req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+      res.json({ ok: true, whatsapp: wa.live ? 'live' : 'test', email: mailer.live ? 'live' : 'test' });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
 
-  app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing())));
+  app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing(req.L))));
 
-  app.get('/signup', (req, res) => render(req, res, 'Create your gym', V.signupPage({ csrf: req.session.csrf })));
+  app.get('/lang/:l', (req, res) => {
+    if (LANGS.includes(req.params.l)) req.session.lang = req.params.l;
+    let back = '/';
+    try {
+      const ref = new URL(req.get('Referer') || '', `http://${req.get('host')}`);
+      if (ref.host === req.get('host') && !ref.pathname.startsWith('/lang/')) back = ref.pathname + ref.search;
+    } catch { /* keep '/' */ }
+    res.redirect(back);
+  });
 
-  app.post('/signup', async (req, res) => {
+  app.get('/terms', (req, res) => render(req, res, t(req.L, 'footer_terms'), V.legalPage({ title: 'Terms of Service', body: legal.terms() })));
+  app.get('/privacy', (req, res) => render(req, res, t(req.L, 'footer_privacy'), V.legalPage({ title: 'Privacy Policy', body: legal.privacy() })));
+
+  app.get('/signup', (req, res) => (req.gym ? res.redirect('/dashboard')
+    : render(req, res, t(req.L, 'signup_title'), V.signupPage({ L: req.L, csrf: req.session.csrf }))));
+
+  app.post('/signup', limit(limits.signup, tooMany), async (req, res) => {
+    const { L } = req;
     const b = req.body;
+    if (b.website) return res.redirect('/'); // honeypot: bots fill hidden fields
     const values = {
-      gym_name: (b.gym_name || '').trim(), city: (b.city || '').trim(), owner_name: (b.owner_name || '').trim(),
-      owner_phone: b.owner_phone || '', email: (b.email || '').trim().toLowerCase(),
+      gym_name: String(b.gym_name || '').trim().slice(0, 80),
+      city: String(b.city || '').trim().slice(0, 60),
+      owner_name: String(b.owner_name || '').trim().slice(0, 60),
+      owner_phone: String(b.owner_phone || ''),
+      email: String(b.email || '').trim().toLowerCase().slice(0, 120),
     };
     const phone = normalizePhone(values.owner_phone);
+    const pw = String(b.password || '');
     let error = null;
-    if (!values.gym_name || !values.owner_name) error = 'Please fill in the gym name and your name.';
-    else if (!phone) error = 'Please enter a valid 10-digit Indian mobile number.';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) error = 'Please enter a valid email.';
-    else if ((b.password || '').length < 8) error = 'The password needs at least 8 characters.';
-    else if (db.prepare('SELECT 1 FROM gyms WHERE email = ?').get(values.email)) error = 'An account with this email already exists. Try logging in.';
-    if (error) return render(req, res, 'Create your gym', V.signupPage({ csrf: req.session.csrf, values, error }), 400);
+    if (!values.gym_name) error = t(L, 'err_required', { field: t(L, 'gym_name') });
+    else if (!values.owner_name) error = t(L, 'err_required', { field: t(L, 'your_name') });
+    else if (!phone) error = t(L, 'err_phone');
+    else if (!EMAIL_RE.test(values.email)) error = t(L, 'err_email');
+    else if (pw.length < 8 || pw.length > 200) error = t(L, 'err_password');
+    else if (db.prepare('SELECT 1 FROM gyms WHERE email = ?').get(values.email)) error = t(L, 'err_email_taken');
+    if (error) return render(req, res, t(L, 'signup_title'), V.signupPage({ L, csrf: req.session.csrf, values, error }), 400);
 
-    const hash = await bcrypt.hash(b.password, 10);
+    const hash = await bcrypt.hash(pw, 11);
     const gymId = tx(db, () => {
-      const r = db.prepare('INSERT INTO gyms (name, city, owner_name, owner_phone, email, password_hash) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash);
+      const r = db.prepare('INSERT INTO gyms (name, city, owner_name, owner_phone, email, password_hash, lang) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash, L);
       const id = Number(r.lastInsertRowid);
       const ins = db.prepare('INSERT INTO plans (gym_id, name, months, price) VALUES (?, ?, ?, ?)');
       DEFAULT_PLANS.forEach((p) => ins.run(id, p.name, p.months, p.price));
       return id;
     });
-    req.session.gymId = gymId;
-    flash(req, 'Your gym is ready. Check the plan prices in Settings, then add your first member.');
+    login(req, db.prepare('SELECT * FROM gyms WHERE id = ?').get(gymId));
+    logger.log(`[signup] gym ${gymId}`);
     return res.redirect('/dashboard');
   });
 
-  const loginTries = new Map();
-  app.get('/login', (req, res) => render(req, res, 'Log in', V.loginPage({ csrf: req.session.csrf })));
-  app.post('/login', async (req, res) => {
-    const key = req.ip;
-    const now = Date.now();
-    const t = (loginTries.get(key) || []).filter((x) => now - x < 15 * 60 * 1000);
-    if (t.length >= 10) {
-      return render(req, res, 'Log in', V.loginPage({ csrf: req.session.csrf, error: 'Too many tries. Please wait 15 minutes.' }), 429);
-    }
-    const email = (req.body.email || '').trim().toLowerCase();
+  app.get('/login', (req, res) => (req.gym ? res.redirect('/dashboard')
+    : render(req, res, t(req.L, 'login_title'), V.loginPage({ L: req.L, csrf: req.session.csrf }))));
+  app.post('/login', limit(limits.login, tooMany), async (req, res) => {
+    const { L } = req;
+    const email = String(req.body.email || '').trim().toLowerCase().slice(0, 120);
     const gym = db.prepare('SELECT * FROM gyms WHERE email = ?').get(email);
-    const ok = gym && await bcrypt.compare(req.body.password || '', gym.password_hash);
-    if (!ok) {
-      t.push(now);
-      loginTries.set(key, t);
-      return render(req, res, 'Log in', V.loginPage({ csrf: req.session.csrf, email, error: 'Wrong email or password.' }), 401);
+    const ok = await bcrypt.compare(String(req.body.password || '').slice(0, 200), gym ? gym.password_hash : DUMMY_HASH);
+    if (!gym || !ok) {
+      return render(req, res, t(L, 'login_title'), V.loginPage({
+        L, csrf: req.session.csrf, email, error: t(L, 'err_login'),
+      }), 401);
     }
-    loginTries.delete(key);
-    req.session.gymId = gym.id;
+    limits.login.reset(req.ip);
+    login(req, gym);
     return res.redirect('/dashboard');
   });
 
   app.post('/logout', (req, res) => {
+    const { lang } = req.session;
     req.session = null;
+    if (lang) req.session = { lang };
     res.redirect('/');
+  });
+
+  app.get('/forgot', (req, res) => render(req, res, t(req.L, 'forgot_title'), V.forgotPage({ L: req.L, csrf: req.session.csrf })));
+  app.post('/forgot', limit(limits.forgot, tooMany), async (req, res) => {
+    const { L } = req;
+    const email = String(req.body.email || '').trim().toLowerCase().slice(0, 120);
+    const gym = EMAIL_RE.test(email) && db.prepare('SELECT * FROM gyms WHERE email = ?').get(email);
+    if (gym) {
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = new Date();
+      db.prepare('DELETE FROM password_resets WHERE gym_id = ? OR expires_at < ?').run(gym.id, now.toISOString());
+      db.prepare('INSERT INTO password_resets (gym_id, token_hash, expires_at) VALUES (?, ?, ?)')
+        .run(gym.id, sha256(token), new Date(now.getTime() + 3600 * 1000).toISOString());
+      const base = appUrl || `${req.protocol}://${req.get('host')}`;
+      const link = `${base}/reset/${token}`;
+      await mailer.send({
+        to: gym.email,
+        subject: hiEn(req, 'अपना पासवर्ड रीसेट करें', 'Reset your password'),
+        text: hiEn(
+          req,
+          `नमस्ते ${gym.owner_name},\n\nनया पासवर्ड सेट करने के लिए यह लिंक खोलें (1 घंटे तक चलेगा):\n${link}\n\nअगर आपने यह नहीं माँगा, तो इस ईमेल को अनदेखा करें।`,
+          `Hi ${gym.owner_name},\n\nOpen this link to set a new password (it works for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,
+        ),
+      });
+    }
+    // Same answer either way, so the form can't be used to find out which emails have accounts.
+    return render(req, res, t(L, 'forgot_title'), V.forgotPage({ L, csrf: req.session.csrf, sent: true }));
+  });
+
+  const findReset = (token) => (/^[a-f0-9]{64}$/.test(token)
+    ? db.prepare('SELECT * FROM password_resets WHERE token_hash = ? AND expires_at > ?').get(sha256(token), new Date().toISOString())
+    : null);
+
+  app.get('/reset/:token', (req, res) => {
+    const ok = findReset(req.params.token);
+    render(req, res, t(req.L, 'reset_title'), V.resetPage({
+      L: req.L, csrf: req.session.csrf, token: req.params.token, bad: !ok,
+    }), ok ? 200 : 400);
+  });
+  app.post('/reset/:token', limit(limits.forgot, tooMany), async (req, res) => {
+    const { L } = req;
+    const r = findReset(req.params.token);
+    if (!r) return render(req, res, t(L, 'reset_title'), V.resetPage({ L, csrf: req.session.csrf, bad: true }), 400);
+    const pw = String(req.body.password || '');
+    if (pw.length < 8 || pw.length > 200) {
+      return render(req, res, t(L, 'reset_title'), V.resetPage({
+        L, csrf: req.session.csrf, token: req.params.token, error: t(L, 'err_password'),
+      }), 400);
+    }
+    const hash = await bcrypt.hash(pw, 11);
+    tx(db, () => {
+      db.prepare('UPDATE gyms SET password_hash = ?, session_version = session_version + 1 WHERE id = ?').run(hash, r.gym_id);
+      db.prepare('DELETE FROM password_resets WHERE gym_id = ?').run(r.gym_id);
+    });
+    req.session.gymId = null;
+    flash(req, t(L, 'reset_done'));
+    return res.redirect('/login');
   });
 
   // ---------- owner area ----------
   app.get('/dashboard', auth, (req, res) => {
-    const gym = req.gym;
-    const t = today();
+    const { gym, L } = req;
+    const tday = today();
     const all = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY end_date').all(gym.id);
-    const stats = { active: 0, ending: 0, expired: 0, paused: 0 };
+    const stats = {
+      active: 0, ending: 0, expired: 0, paused: 0,
+    };
     const ending = [];
     const expired = [];
     for (const m of all) {
-      const st = memberState(m, t, gym.reminder_days);
+      const st = memberState(m, tday, gym.reminder_days);
       stats[st] += 1;
       if (st === 'ending') ending.push(m);
       if (st === 'expired') expired.push(m);
     }
     stats.active += stats.ending; // "Active" counts everyone whose plan is running
     stats.collected = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE gym_id = ? AND substr(paid_on, 1, 7) = ?')
-      .get(gym.id, t.slice(0, 7)).s;
-    const checkedIn = db.prepare('SELECT COUNT(*) AS c FROM checkins WHERE gym_id = ? AND day = ?').get(gym.id, t).c;
-    render(req, res, 'Home', V.dashboard({
-      gym, today: t, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, csrf: req.session.csrf,
+      .get(gym.id, tday.slice(0, 7)).s;
+    const checkedIn = db.prepare('SELECT COUNT(*) AS c FROM checkins WHERE gym_id = ? AND day = ?').get(gym.id, tday).c;
+    const setup = [
+      { key: 'setup1', href: '/settings#plans', done: Boolean(req.session.plansSeen) || all.length > 0 },
+      { key: 'setup2', href: '/members/new', done: all.length > 0 },
+      { key: 'setup3', href: '/settings#whatsapp', done: Boolean(db.prepare("SELECT 1 FROM messages WHERE gym_id = ? AND kind = 'test'").get(gym.id)) },
+    ];
+    render(req, res, t(L, 'nav_home'), V.dashboard({
+      L, gym, today: tday, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, setup,
     }));
   });
 
+  const filterByQuery = (members, q) => {
+    if (!q) return members;
+    const digits = q.replace(/\D/g, '');
+    const lq = q.toLowerCase();
+    return members.filter((m) => m.name.toLowerCase().includes(lq) || (digits.length >= 3 && m.phone.includes(digits)));
+  };
+
   app.get('/members', auth, (req, res) => {
-    const gym = req.gym;
-    const t = today();
+    const { gym, L } = req;
+    const tday = today();
     const state = ['all', 'active', 'ending', 'expired', 'paused'].includes(req.query.state) ? req.query.state : 'all';
     const q = String(req.query.q || '').trim().slice(0, 60);
-    let all = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(gym.id);
-    if (q) {
-      const digits = q.replace(/\D/g, '');
-      all = all.filter((m) => m.name.toLowerCase().includes(q.toLowerCase()) || (digits.length >= 3 && m.phone.includes(digits)));
-    }
+    const everyone = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(gym.id);
+    const found = filterByQuery(everyone, q);
     const counts = {
-      all: all.length, active: 0, ending: 0, expired: 0, paused: 0,
+      all: found.length, active: 0, ending: 0, expired: 0, paused: 0,
     };
-    const withState = all.map((m) => {
-      const st = memberState(m, t, gym.reminder_days);
+    const withState = found.map((m) => {
+      const st = memberState(m, tday, gym.reminder_days);
       counts[st] += 1;
       return [m, st];
     });
     counts.active += counts.ending;
-    const members = withState.filter(([, st]) => state === 'all' || st === state || (state === 'active' && st === 'ending')).map(([m]) => m);
-    render(req, res, 'Members', V.membersPage({
-      gym, members, today: t, state, q, counts, csrf: req.session.csrf,
+    const members = withState
+      .filter(([, st]) => state === 'all' || st === state || (state === 'active' && st === 'ending'))
+      .map(([m]) => m);
+    render(req, res, t(L, 'members_title'), V.membersPage({
+      L, gym, members, today: tday, state, q, counts, total: everyone.length,
     }));
   });
 
+  // CSV export. Cells starting with = + - @ are prefixed so spreadsheet apps don't run them as formulas.
+  app.get('/members.csv', auth, (req, res) => {
+    const tday = today();
+    const cell = (v) => {
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const rows = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(req.gym.id);
+    const lines = [['Name', 'Phone', 'Joined', 'Plan months', 'Fee', 'Valid till', 'Status', 'Notes'].join(',')];
+    for (const m of rows) {
+      lines.push([m.name, fmtPhone(m.phone), m.join_date, m.plan_months, m.fee, m.end_date,
+        memberState(m, tday, req.gym.reminder_days), m.notes].map(cell).join(','));
+    }
+    res.set('Content-Disposition', `attachment; filename="members-${tday}.csv"`);
+    res.type('text/csv; charset=utf-8').send(`\uFEFF${lines.join('\r\n')}\r\n`);
+  });
+
   app.get('/members/new', auth, (req, res) => {
-    render(req, res, 'Add member', V.memberForm({ csrf: req.session.csrf, plans: plansOf(req.gym.id), today: today() }));
+    render(req, res, t(req.L, 'add_title'), V.memberForm({
+      L: req.L, csrf: req.session.csrf, plans: plansOf(req.gym.id), today: today(),
+    }));
   });
 
   app.post('/members', auth, withUpload, async (req, res) => {
-    const gym = req.gym;
-    const b = req.body;
+    const { gym, L } = req;
+    const b = req.body || {};
     const plans = plansOf(gym.id);
     const plan = plans.find((p) => String(p.id) === String(b.plan_id));
     const phone = normalizePhone(b.phone);
-    const name = (b.name || '').trim();
+    const name = String(b.name || '').trim().slice(0, 80);
     const values = {
       name, phone_raw: b.phone, join_date: b.join_date, plan_id: b.plan_id, fee_raw: b.fee, notes: b.notes,
     };
     let error = null;
-    if (!name) error = 'Please enter the member\'s name.';
-    else if (!phone) error = 'Please enter a valid 10-digit Indian mobile number.';
-    else if (!isDate(b.join_date)) error = 'Please pick the joining date.';
-    else if (!plan) error = 'Please pick a plan.';
-    else if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ?').get(gym.id, phone)) error = 'A member with this number already exists.';
-    if (error) {
-      return render(req, res, 'Add member', V.memberForm({
-        csrf: req.session.csrf, plans, values, error, today: today(),
-      }), 400);
+    if (!name) error = t(L, 'err_required', { field: t(L, 'full_name') });
+    else if (!phone) error = t(L, 'err_phone');
+    else if (!isDate(b.join_date)) error = t(L, 'err_required', { field: t(L, 'join_date') });
+    else if (!plan) error = t(L, 'err_required', { field: t(L, 'plan') });
+    else if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ?').get(gym.id, phone)) {
+      error = hiEn(req, 'इस नंबर से पहले से एक मेंबर है।', 'A member with this number already exists.');
     }
+    const fail = (e) => render(req, res, t(L, 'add_title'), V.memberForm({
+      L, csrf: req.session.csrf, plans, values, error: e, today: today(),
+    }), 400);
+    if (error) return fail(error);
 
     let photo = null;
     if (req.file) {
       try {
         photo = await savePhoto(dataDir, gym.id, req.file.buffer);
       } catch {
-        return render(req, res, 'Add member', V.memberForm({
-          csrf: req.session.csrf, plans, values, error: 'That file is not a photo we can read. Try another one.', today: today(),
-        }), 400);
+        return fail(hiEn(req, 'यह फ़ाइल फ़ोटो नहीं लग रही। दूसरी फ़ोटो चुनें।', 'That file is not a photo we can read. Try another one.'));
       }
     }
-    const fee = b.fee === '' || b.fee === undefined ? plan.price : Math.max(0, Math.round(Number(b.fee) || 0));
+    const fee = b.fee === '' || b.fee === undefined ? plan.price : Math.min(1000000, Math.max(0, Math.round(Number(b.fee) || 0)));
     const id = createMember(db, gym.id, {
       name, phone, photo, join_date: b.join_date, plan_id: plan.id, plan_months: plan.months, fee,
-      end_date: planEnd(b.join_date, plan.months), notes: (b.notes || '').trim().slice(0, 500),
+      end_date: planEnd(b.join_date, plan.months), notes: String(b.notes || '').trim().slice(0, 500),
     });
-    flash(req, `${name} added.`);
+    flash(req, hiEn(req, `${name} जोड़ दिए गए।`, `${name} added.`));
     return res.redirect(`/members/${id}`);
   });
 
   app.get('/members/:id', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
-    const payments = db.prepare('SELECT * FROM payments WHERE member_id = ? ORDER BY paid_on DESC, id DESC').all(m.id);
+    const payments = db.prepare('SELECT * FROM payments WHERE member_id = ? ORDER BY paid_on DESC, id DESC LIMIT 50').all(m.id);
     const checkins = db.prepare('SELECT day FROM checkins WHERE member_id = ? ORDER BY day DESC LIMIT 10').all(m.id);
     render(req, res, m.name, V.memberPage({
-      gym: req.gym, m, today: today(), csrf: req.session.csrf, payments, plans: plansOf(req.gym.id), checkins,
+      L: req.L, gym: req.gym, m, today: today(), csrf: req.session.csrf, payments, plans: plansOf(req.gym.id), checkins,
     }));
   });
 
   app.get('/members/:id/edit', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
-    render(req, res, `Edit ${m.name}`, V.memberForm({
-      csrf: req.session.csrf, plans: plansOf(req.gym.id), member: m, today: today(),
+    render(req, res, m.name, V.memberForm({
+      L: req.L, csrf: req.session.csrf, plans: plansOf(req.gym.id), member: m, today: today(),
     }));
   });
 
   app.post('/members/:id/edit', auth, withUpload, async (req, res) => {
+    const { L } = req;
     const m = memberOr404(req, res);
     if (!m) return;
-    const b = req.body;
-    const name = (b.name || '').trim();
+    const b = req.body || {};
+    const name = String(b.name || '').trim().slice(0, 80);
     const phone = normalizePhone(b.phone);
     let error = null;
-    if (!name) error = 'Please enter the member\'s name.';
-    else if (!phone) error = 'Please enter a valid 10-digit Indian mobile number.';
-    else if (!isDate(b.end_date)) error = 'Please pick the valid-till date.';
-    else if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ? AND id != ?').get(req.gym.id, phone, m.id)) error = 'Another member already has this number.';
+    if (!name) error = t(L, 'err_required', { field: t(L, 'full_name') });
+    else if (!phone) error = t(L, 'err_phone');
+    else if (!isDate(b.end_date)) error = t(L, 'err_required', { field: t(L, 'valid_till_label') });
+    else if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ? AND id != ?').get(req.gym.id, phone, m.id)) {
+      error = hiEn(req, 'यह नंबर किसी और मेंबर का है।', 'Another member already has this number.');
+    }
     if (error) {
-      return render(req, res, `Edit ${m.name}`, V.memberForm({
-        csrf: req.session.csrf, plans: plansOf(req.gym.id), member: m, values: { name, phone_raw: b.phone, notes: b.notes }, error, today: today(),
+      return render(req, res, m.name, V.memberForm({
+        L, csrf: req.session.csrf, plans: plansOf(req.gym.id), member: m, values: { name, phone_raw: b.phone, notes: b.notes }, error, today: today(),
       }), 400);
     }
-    let photo = m.photo;
+    let { photo } = m;
     if (req.file) {
       try {
         photo = await savePhoto(dataDir, req.gym.id, req.file.buffer);
         if (m.photo) deletePhoto(dataDir, req.gym.id, m.photo);
       } catch {
-        flash(req, 'That file is not a photo we can read, so the old photo was kept.', 'error');
+        flash(req, hiEn(req, 'यह फ़ाइल फ़ोटो नहीं लग रही, पुरानी फ़ोटो रखी गई।', 'That file is not a photo we can read, so the old photo was kept.'), 'error');
       }
     }
-    db.prepare('UPDATE members SET name = ?, phone = ?, end_date = ?, notes = ?, photo = ? WHERE id = ?')
-      .run(name, phone, b.end_date, (b.notes || '').trim().slice(0, 500), photo, m.id);
-    if (!req.session.flash) flash(req, 'Saved.');
+    db.prepare('UPDATE members SET name = ?, phone = ?, end_date = ?, notes = ?, photo = ? WHERE id = ? AND gym_id = ?')
+      .run(name, phone, b.end_date, String(b.notes || '').trim().slice(0, 500), photo, m.id, req.gym.id);
+    if (!req.session.flash) flash(req, hiEn(req, 'सेव हो गया।', 'Saved.'));
     return res.redirect(`/members/${m.id}`);
   });
 
   app.post('/members/:id/delete', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
-    db.prepare('DELETE FROM members WHERE id = ?').run(m.id);
+    db.prepare('DELETE FROM members WHERE id = ? AND gym_id = ?').run(m.id, req.gym.id);
     if (m.photo) deletePhoto(dataDir, req.gym.id, m.photo);
-    flash(req, `${m.name} deleted.`);
+    flash(req, hiEn(req, `${m.name} हटा दिए गए।`, `${m.name} deleted.`));
     res.redirect('/members');
   });
 
   app.post('/members/:id/pause', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
-    if (pauseMember(db, m, today())) flash(req, `${m.name}'s membership is paused. Their days are saved until you resume it.`);
+    if (pauseMember(db, m, today())) {
+      flash(req, hiEn(req, `${m.name} की मेंबरशिप रोक दी गई। फिर शुरू करने पर दिन जुड़ जाएँगे।`, `${m.name}'s membership is paused. Their days are saved until you resume it.`));
+    }
     res.redirect(`/members/${m.id}`);
   });
 
@@ -322,7 +487,9 @@ function createApp({
     const m = memberOr404(req, res);
     if (!m) return;
     const days = resumeMember(db, m, today());
-    if (days !== null) flash(req, `${m.name}'s membership is running again. ${days} paused day${days === 1 ? ' was' : 's were'} added to the end date.`);
+    if (days !== null) {
+      flash(req, hiEn(req, `${m.name} की मेंबरशिप फिर शुरू। ${days} दिन जोड़े गए।`, `${m.name}'s membership is running again. ${days} paused day${days === 1 ? ' was' : 's were'} added.`));
+    }
     res.redirect(`/members/${m.id}`);
   });
 
@@ -330,23 +497,36 @@ function createApp({
     const m = memberOr404(req, res);
     if (!m) return;
     if (m.status === 'paused') {
-      flash(req, 'Resume the membership before renewing it.', 'error');
+      flash(req, hiEn(req, 'रिन्यू से पहले मेंबरशिप फिर शुरू करें।', 'Resume the membership before renewing it.'), 'error');
       return res.redirect(`/members/${m.id}`);
     }
     const plan = plansOf(req.gym.id).find((p) => String(p.id) === String(req.body.plan_id));
     const months = plan ? plan.months : m.plan_months;
     const amount = req.body.amount === '' || req.body.amount === undefined
-      ? (plan ? plan.price : m.fee) : Math.max(0, Math.round(Number(req.body.amount) || 0));
+      ? (plan ? plan.price : m.fee) : Math.min(1000000, Math.max(0, Math.round(Number(req.body.amount) || 0)));
     const end = renewMember(db, m, today(), { months, amount, planId: plan && plan.id });
-    flash(req, `Renewed. Valid till ${fmtDate(end)}.`);
+    flash(req, hiEn(req, `रिन्यू हो गया। ${fmtDate(end)} तक।`, `Renewed. Valid till ${fmtDate(end)}.`));
     return res.redirect(`/members/${m.id}`);
+  });
+
+  app.post('/members/:id/remind', auth, async (req, res) => {
+    const m = memberOr404(req, res);
+    if (!m) return;
+    const r = await remindMember(db, wa, req.gym, m, today());
+    flash(req, r.status === 'failed' ? `WhatsApp: ${r.error}`
+      : r.status === 'sent' ? hiEn(req, 'रिमाइंडर भेजा गया।', 'Reminder sent.')
+        : hiEn(req, 'टेस्ट मोड: रिमाइंडर मैसेज पेज पर सेव हुआ।', 'Test mode: the reminder was saved on the Messages page.'), r.status === 'failed' ? 'error' : 'ok');
+    res.redirect(`/members/${m.id}`);
   });
 
   app.post('/members/:id/checkin', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
     const r = checkIn(db, m, today());
-    const msg = {
+    const msg = req.L === 'hi' ? {
+      ok: `${m.name} की हाज़िरी लगी।`, already: `${m.name} की हाज़िरी आज पहले ही लग चुकी है।`,
+      expired: `${m.name} की मेंबरशिप खत्म हो गई है। पहले रिन्यू करें।`, paused: `${m.name} की मेंबरशिप रुकी हुई है।`,
+    }[r] : {
       ok: `${m.name} checked in.`, already: `${m.name} already checked in today.`,
       expired: `${m.name}'s membership has expired. Renew it first.`, paused: `${m.name}'s membership is paused.`,
     }[r];
@@ -355,16 +535,12 @@ function createApp({
   });
 
   app.get('/checkin', auth, (req, res) => {
-    const t = today();
+    const tday = today();
     const q = String(req.query.q || '').trim().slice(0, 60);
-    let members = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(req.gym.id);
-    if (q) {
-      const digits = q.replace(/\D/g, '');
-      members = members.filter((m) => m.name.toLowerCase().includes(q.toLowerCase()) || (digits.length >= 3 && m.phone.includes(digits)));
-    }
-    const done = new Set(db.prepare('SELECT member_id FROM checkins WHERE gym_id = ? AND day = ?').all(req.gym.id, t).map((r) => r.member_id));
-    render(req, res, 'Check-in', V.checkinPage({
-      members: members.slice(0, 100), today: t, csrf: req.session.csrf, q, done,
+    const members = filterByQuery(db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(req.gym.id), q);
+    const done = new Set(db.prepare('SELECT member_id FROM checkins WHERE gym_id = ? AND day = ?').all(req.gym.id, tday).map((r) => r.member_id));
+    render(req, res, t(req.L, 'checkin_title'), V.checkinPage({
+      L: req.L, members: members.slice(0, 100), today: tday, csrf: req.session.csrf, q, done,
     }));
   });
 
@@ -378,30 +554,31 @@ function createApp({
   });
 
   // ---------- WhatsApp ----------
-  function audience(gymId, kind, t, days) {
+  function audience(gymId, kind, tday, days) {
     const all = db.prepare('SELECT * FROM members WHERE gym_id = ?').all(gymId);
     if (kind === 'all') return all;
-    if (kind === 'expired') return all.filter((m) => memberState(m, t, days) === 'expired');
-    return all.filter((m) => ['active', 'ending'].includes(memberState(m, t, days)));
+    if (kind === 'expired') return all.filter((m) => memberState(m, tday, days) === 'expired');
+    return all.filter((m) => ['active', 'ending'].includes(memberState(m, tday, days)));
   }
 
   app.get('/broadcast', auth, (req, res) => {
-    const t = today();
+    const tday = today();
+    const d = req.gym.reminder_days;
     const counts = {
-      current: audience(req.gym.id, 'current', t, req.gym.reminder_days).length,
-      all: audience(req.gym.id, 'all', t, req.gym.reminder_days).length,
-      expired: audience(req.gym.id, 'expired', t, req.gym.reminder_days).length,
+      current: audience(req.gym.id, 'current', tday, d).length,
+      all: audience(req.gym.id, 'all', tday, d).length,
+      expired: audience(req.gym.id, 'expired', tday, d).length,
     };
-    render(req, res, 'Broadcast', V.broadcastPage({
-      csrf: req.session.csrf, counts, gym: req.gym, waLive: wa.live,
+    render(req, res, t(req.L, 'broadcast_title'), V.broadcastPage({
+      L: req.L, csrf: req.session.csrf, counts, gym: req.gym, waLive: wa.live,
     }));
   });
 
-  app.post('/broadcast', auth, (req, res) => {
-    const gym = req.gym;
+  app.post('/broadcast', auth, limit(limits.broadcast, tooMany, (req) => `g${req.gym.id}`), (req, res) => {
+    const { gym, L } = req;
     const message = String(req.body.message || '').trim().slice(0, 900);
     if (!message) {
-      flash(req, 'Please write a message first.', 'error');
+      flash(req, t(L, 'err_required', { field: t(L, 'message') }), 'error');
       return res.redirect('/broadcast');
     }
     const kind = ['current', 'all', 'expired'].includes(req.body.audience) ? req.body.audience : 'current';
@@ -410,25 +587,27 @@ function createApp({
     (async () => {
       for (const m of people) {
         await sendAndLog(db, wa, {
-          gymId: gym.id, memberId: m.id, to: m.phone, kind: 'broadcast',
+          gymId: gym.id, memberId: m.id, to: m.phone, kind: 'broadcast', lang: gym.lang,
           text: `${gym.name}: ${message}`, params: [gym.name, message],
         });
         if (wa.live) await new Promise((r) => { setTimeout(r, 250); });
       }
-    })().catch((e) => console.error('[broadcast] failed', e));
-    flash(req, `Sending to ${people.length} member${people.length === 1 ? '' : 's'}. You can follow it on the Messages page.`);
+      logger.log(`[broadcast] gym ${gym.id}: ${people.length} messages`);
+    })().catch((e) => logger.error('[broadcast] failed', e));
+    flash(req, hiEn(req, `${people.length} मेंबर को भेजा जा रहा है। मैसेज पेज पर देखें।`, `Sending to ${people.length} member${people.length === 1 ? '' : 's'}. You can follow it on the Messages page.`));
     return res.redirect('/messages');
   });
 
   app.get('/messages', auth, (req, res) => {
     const messages = db.prepare('SELECT * FROM messages WHERE gym_id = ? ORDER BY id DESC LIMIT 200').all(req.gym.id);
-    render(req, res, 'Messages', V.messagesPage({ messages }));
+    render(req, res, t(req.L, 'messages_title'), V.messagesPage({ L: req.L, messages }));
   });
 
   // ---------- settings ----------
   app.get('/settings', auth, (req, res) => {
-    render(req, res, 'Settings', V.settingsPage({
-      gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, provider: wa.provider,
+    req.session.plansSeen = true;
+    render(req, res, t(req.L, 'settings_title'), V.settingsPage({
+      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live,
     }));
   });
 
@@ -436,19 +615,20 @@ function createApp({
     const b = req.body;
     const phone = normalizePhone(b.owner_phone);
     const days = Math.round(Number(b.reminder_days));
-    if (!(b.name || '').trim() || !(b.owner_name || '').trim() || !phone || !(days >= 1 && days <= 15)) {
-      flash(req, 'Please check the fields: name, a valid mobile number, and reminder days between 1 and 15.', 'error');
+    if (!String(b.name || '').trim() || !String(b.owner_name || '').trim() || !phone || !(days >= 1 && days <= 15)) {
+      flash(req, hiEn(req, 'कृपया जाँचें: नाम, सही मोबाइल नंबर, और 1 से 15 के बीच रिमाइंडर दिन।', 'Please check: names, a valid mobile number, and reminder days between 1 and 15.'), 'error');
       return res.redirect('/settings');
     }
-    db.prepare('UPDATE gyms SET name = ?, city = ?, owner_name = ?, owner_phone = ?, reminder_days = ? WHERE id = ?')
-      .run(b.name.trim().slice(0, 80), (b.city || '').trim().slice(0, 60), b.owner_name.trim().slice(0, 60), phone, days, req.gym.id);
-    flash(req, 'Settings saved.');
+    db.prepare('UPDATE gyms SET name = ?, city = ?, address = ?, owner_name = ?, owner_phone = ?, reminder_days = ?, lang = ? WHERE id = ?')
+      .run(String(b.name).trim().slice(0, 80), String(b.city || '').trim().slice(0, 60), String(b.address || '').trim().slice(0, 300),
+        String(b.owner_name).trim().slice(0, 60), phone, days, LANGS.includes(b.lang) ? b.lang : 'en', req.gym.id);
+    flash(req, hiEn(req, 'सेटिंग्स सेव हो गईं।', 'Settings saved.'));
     return res.redirect('/settings');
   });
 
   app.post('/settings/plans', auth, (req, res) => {
     const arr = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
-    const ids = arr(req.body.id);
+    const ids = arr(req.body.id).slice(0, 30);
     const names = arr(req.body.pname);
     const months = arr(req.body.months);
     const prices = arr(req.body.price);
@@ -456,7 +636,7 @@ function createApp({
       ids.forEach((id, i) => {
         const name = String(names[i] || '').trim().slice(0, 40);
         const mo = Math.round(Number(months[i]));
-        const price = Math.max(0, Math.round(Number(prices[i]) || 0));
+        const price = Math.min(1000000, Math.max(0, Math.round(Number(prices[i]) || 0)));
         if (id === 'new') {
           if (name && mo >= 1 && mo <= 36) db.prepare('INSERT INTO plans (gym_id, name, months, price) VALUES (?, ?, ?, ?)').run(req.gym.id, name, mo, price);
           return;
@@ -468,8 +648,8 @@ function createApp({
         }
       });
     });
-    flash(req, 'Plans saved.');
-    res.redirect('/settings');
+    flash(req, hiEn(req, 'प्लान सेव हो गए।', 'Plans saved.'));
+    res.redirect('/settings#plans');
   });
 
   app.post('/settings/test-message', auth, async (req, res) => {
@@ -477,15 +657,55 @@ function createApp({
       gymId: req.gym.id, to: req.gym.owner_phone, kind: 'test',
       text: `Test message from ${req.gym.name}. WhatsApp is connected.`, params: [],
     });
-    flash(req, r.status === 'failed' ? `The test message failed: ${r.error}` : r.status === 'sent' ? 'Test message sent to your WhatsApp.' : 'Test mode: the message was saved on the Messages page, not sent.', r.status === 'failed' ? 'error' : 'ok');
+    flash(req, r.status === 'failed' ? `WhatsApp: ${r.error}`
+      : r.status === 'sent' ? hiEn(req, 'टेस्ट मैसेज आपके WhatsApp पर भेजा गया।', 'Test message sent to your WhatsApp.')
+        : hiEn(req, 'टेस्ट मोड: मैसेज, मैसेज पेज पर सेव हुआ, भेजा नहीं गया।', 'Test mode: the message was saved on the Messages page, not sent.'),
+    r.status === 'failed' ? 'error' : 'ok');
+    res.redirect('/settings#whatsapp');
+  });
+
+  app.post('/settings/password', auth, limit(limits.login, tooMany), async (req, res) => {
+    const { L } = req;
+    const ok = await bcrypt.compare(String(req.body.current || '').slice(0, 200), req.gym.password_hash);
+    const pw = String(req.body.password || '');
+    if (!ok) flash(req, t(L, 'err_current_password'), 'error');
+    else if (pw.length < 8 || pw.length > 200) flash(req, t(L, 'err_password'), 'error');
+    else {
+      const hash = await bcrypt.hash(pw, 11);
+      db.prepare('UPDATE gyms SET password_hash = ?, session_version = session_version + 1 WHERE id = ?').run(hash, req.gym.id);
+      req.session.sv = req.gym.session_version + 1; // stay logged in on this device
+      flash(req, t(L, 'password_changed'));
+    }
     res.redirect('/settings');
   });
 
-  app.use((req, res) => render(req, res, 'Not found', V.notFound(), 404));
+  app.post('/settings/logout-all', auth, (req, res) => {
+    db.prepare('UPDATE gyms SET session_version = session_version + 1 WHERE id = ?').run(req.gym.id);
+    req.session = null;
+    res.redirect('/login');
+  });
+
+  // ---------- admin (owner accounts listed in ADMIN_EMAILS) ----------
+  app.get('/admin', auth, (req, res) => {
+    if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    const gyms = db.prepare(`SELECT g.id, g.name, g.city, g.owner_name, g.owner_phone, g.email, g.created_at, g.last_login_at,
+      (SELECT COUNT(*) FROM members m WHERE m.gym_id = g.id) AS members FROM gyms g ORDER BY g.id DESC LIMIT 500`).all();
+    const totals = {
+      gyms: db.prepare('SELECT COUNT(*) c FROM gyms').get().c,
+      members: db.prepare('SELECT COUNT(*) c FROM members').get().c,
+      new7: db.prepare("SELECT COUNT(*) c FROM gyms WHERE created_at >= datetime('now', '-7 days')").get().c,
+    };
+    return render(req, res, 'Admin', V.adminPage({ gyms, totals }));
+  });
+
+  app.use((req, res) => render(req, res, '', V.errorPage(req.L || 'en', 404), 404));
   // eslint-disable-next-line no-unused-vars
-  app.use((err, req, res, next) => {
-    console.error(err);
-    res.status(500).type('html').send(String(html`<p>Something went wrong. <a href="/dashboard">Back to home</a></p>`));
+  app.use((e, req, res, next) => {
+    logger.error(`[error] ${req.method} ${req.path}`, e);
+    if (res.headersSent) return;
+    res.status(500).type('html').send(String(V.layout({
+      L: req.L || 'en', title: '', gym: req.gym, csrf: req.session && req.session.csrf, body: V.errorPage(req.L || 'en', 500), waLive: wa.live,
+    })));
   });
 
   return app;

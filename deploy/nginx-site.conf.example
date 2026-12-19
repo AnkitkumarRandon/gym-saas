@@ -1,0 +1,22 @@
+# nginx site for GymDesk once a domain points at the VPS.
+#   1. Replace gym.example.in with your domain and 3100 with the PORT in /var/www/gym-saas/.env
+#   2. cp this file to /etc/nginx/sites-available/gym-saas && ln -s ../sites-available/gym-saas /etc/nginx/sites-enabled/
+#   3. nginx -t && systemctl reload nginx
+#   4. certbot --nginx -d gym.example.in      (adds HTTPS)
+#   5. In .env set APP_URL=https://gym.example.in, COOKIE_SECURE=true, TRUST_PROXY=true, HOST=127.0.0.1
+#      then: bash /var/www/gym-saas/deploy/install.sh   (restarts the app)
+# This adds a new site only; ReelStack's site files are not touched.
+server {
+    listen 80;
+    server_name gym.example.in;
+
+    client_max_body_size 15m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3100;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}

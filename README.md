@@ -1,18 +1,17 @@
 # GymDesk: gym management for Indian gyms
 
-A simple, mobile-first web app for gym owners:
+A mobile-first web app for gym owners, in English and Hindi:
 
-- **Owner sign-up and login**, one account per gym, with default plans (Monthly ₹800, Quarterly, Half-yearly, Yearly) you can edit.
-- **Members** with photo (taken from the phone camera), name, WhatsApp number (+91), joining date, plan and fee.
-- **Photos stay on your server's disk** (`DATA_DIR/photos/`). Each upload is resized to 800 px and saved as WebP (about 30 to 80 KB); the original is never stored.
-- **Pause and resume** a membership. The paused days are added back to the end date.
-- **Renew** with one tap; payments are recorded and "Collected this month" shows on the home screen.
-- **Check-in** list for the front desk; expired and paused members can't check in.
-- **WhatsApp broadcast** to current members, everyone, or only expired members.
-- **Automatic renewal reminders**: every day at 9 AM India time, members whose plan ends within 3 days (set per gym) get a WhatsApp reminder, and the owner gets one summary. Each member is reminded once per plan period.
-- **Messages page** with every WhatsApp message and its status.
-
-Stack: Node.js 22, Express, SQLite (Node's built-in `node:sqlite`, one file), `sharp` for photos. No build step.
+- **Sign-up, login, password reset by email**, "log out on all devices", and one account per gym with editable plans.
+- **Members** with photo (phone camera), name, WhatsApp number (+91), joining date, plan and fee. Search, filters, CSV download.
+- **Photos stay on your server's disk** (`DATA_DIR/photos/`), resized to 800 px WebP (about 30 to 80 KB). The original is never stored.
+- **Pause and resume**: paused days are added back to the end date. **Renew** with one tap; payments are recorded.
+- **Check-in** list for the front desk; expired and paused members are blocked.
+- **WhatsApp**: broadcast to members, a renewal reminder to the member and owner before a plan ends (3 days by default), and a "Send renewal reminder" button. Member messages can be in Hindi.
+- **Home screen**: set-up checklist, active / ending / expired / paused counts, today's check-ins and this month's collections.
+- **Landing page, Terms and Privacy pages** (starting text, see below), English/Hindi switch, installable to the phone home screen.
+- **Admin page** (`/admin`) for the emails in `ADMIN_EMAILS`: every gym, its owner, member count and last login.
+- **Safety**: every gym sees only its own data, CSRF tokens, strict Content-Security-Policy, rate limits on login, sign-up, reset and broadcast, hashed passwords and reset tokens, daily database backups (14 kept), request logs, health check at `/healthz`, database upgrades that run by themselves.
 
 ## Run it locally
 
@@ -61,11 +60,16 @@ Auto-deploy: `.github/workflows/deploy.yml` runs the tests and then the same scr
 
 For a real launch, point a domain at the server, add an nginx site that proxies to the app's port with `client_max_body_size 15m;`, get a Let's Encrypt certificate, and set `COOKIE_SECURE=true` and `TRUST_PROXY=true` in `.env`. Back up `/var/lib/gym-saas` (database and photos) regularly.
 
-## Not built yet
+## Before public launch (needs you)
 
-- Online payments / auto-pay (Cashfree) and payment links in the reminder.
-- Staff logins, multiple branches, a super-admin panel across gyms.
-- Face or fingerprint attendance.
+1. **Domain and HTTPS**: point a domain (for example a subdomain of your site) at the VPS, then follow `deploy/nginx-site.conf.example`. Until then the app runs on plain http at the server IP, which is fine for demos but not for real gyms.
+2. **Email for password resets**: create a mailbox (for example in Hostinger) and fill the `SMTP_*` lines in `/var/www/gym-saas/.env`. Until then reset links only appear in `pm2 logs gym-saas`.
+3. **WhatsApp Business**: a WhatsApp Business Cloud API number, token and approved templates (English and Hindi), then `WHATSAPP_PROVIDER=cloud`.
+4. **Legal text**: read `/terms` and `/privacy` (in `src/legal.js`), fill `BUSINESS_NAME`, `BUSINESS_ADDRESS`, `CONTACT_EMAIL`, the city and hosting location, ideally with a lawyer's review.
+5. **Your admin access**: put your email in `ADMIN_EMAILS`.
+6. **Payments** (Cashfree subscriptions for gym owners) are not built yet.
+
+After editing `.env`, run the install command again to restart the app.
 
 ## Credits
 

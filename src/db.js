@@ -107,11 +107,45 @@ const DEFAULT_PLANS = [
   { name: 'Yearly', months: 12, price: 7000 },
 ];
 
+// Schema changes after the first release. Each runs once, in order; the number done is kept in meta.schema_version.
+const MIGRATIONS = [
+  (db) => {
+    db.exec(`
+      ALTER TABLE gyms ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE gyms ADD COLUMN lang TEXT NOT NULL DEFAULT 'en';
+      ALTER TABLE gyms ADD COLUMN address TEXT;
+      ALTER TABLE gyms ADD COLUMN last_login_at TEXT;
+      CREATE TABLE IF NOT EXISTS password_resets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        gym_id INTEGER NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+  },
+];
+
+function migrate(db) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+  let done = row ? Number(row.value) : 0;
+  while (done < MIGRATIONS.length) {
+    tx(db, () => {
+      MIGRATIONS[done](db);
+      db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(String(done + 1));
+    });
+    done += 1;
+  }
+}
+
 function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 
