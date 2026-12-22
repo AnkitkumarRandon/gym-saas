@@ -53,7 +53,7 @@ function privacy() {
   <h2>How we use it</h2>
   <p>Only to run the service: to show records to the gym that entered them, send the WhatsApp messages the gym asks for (renewal reminders and announcements), send account emails such as password resets, keep the service secure, and make backups.</p>
   <h2>Who processes it</h2>
-  <p>For member data, the gym is the Data Fiduciary and ${b.name} acts as its Data Processor. Data is stored on our servers in [hosting location]. WhatsApp messages are delivered through Meta's WhatsApp Business Platform. We do not sell personal data or use it for advertising.</p>
+  <p>For member data, the gym is the Data Fiduciary and ${b.name} acts as its Data Processor. Our administrators can see gym accounts and member records only to run the service: onboarding help, support, billing and fixing problems. Data is stored on our servers in [hosting location]. WhatsApp messages are delivered through Meta's WhatsApp Business Platform. We do not sell personal data or use it for advertising.</p>
   <h2>Photos</h2>
   <p>Member photos are resized and compressed when uploaded, stored on our server and shown only to the gym that uploaded them.</p>
   <h2>Retention</h2>
