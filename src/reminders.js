@@ -5,6 +5,7 @@
 const { getMeta, setMeta } = require('./db');
 const { addDays, diffDays, fmtDate, todayIST, hourIST } = require('./util');
 const { sendAndLog } = require('./whatsapp');
+const { accessFor } = require('./billing');
 
 function memberText(gym, m, left, today) {
   if (left < 0) {
@@ -34,11 +35,16 @@ function ownerText(gym, rows, today) {
  * Find active (not paused) members whose membership ends within the gym's reminder window and who have not
  * been reminded for this end date yet. Sends each one a reminder and the owner one summary per gym.
  */
-async function runReminders(db, wa, today = todayIST()) {
+async function runReminders(db, wa, today = todayIST(), billingCfg = null) {
   const gyms = db.prepare('SELECT * FROM gyms').all();
   const summary = { members: 0, owners: 0 };
 
   for (const gym of gyms) {
+    // A gym whose trial and payments have both run out can't open the app, so it doesn't get WhatsApp sends either
+    // (each one costs money once WhatsApp Business is live).
+    if (billingCfg && !accessFor(gym, billingCfg, today).access) {
+      continue;
+    }
     const until = addDays(today, gym.reminder_days);
     const due = db.prepare(`SELECT * FROM members m
       WHERE m.gym_id = ? AND m.status = 'active' AND m.end_date >= ? AND m.end_date <= ?
@@ -49,7 +55,9 @@ async function runReminders(db, wa, today = todayIST()) {
     for (const m of due) {
       // Record first so a crash mid-run can never send the same reminder twice.
       db.prepare('INSERT OR IGNORE INTO reminders (member_id, end_date) VALUES (?, ?)').run(m.id, m.end_date);
-      await remindMember(db, wa, gym, m, today);
+      const r = await remindMember(db, wa, gym, m, today);
+      // A failed send (WhatsApp down, token expired) is tried again on the next daily run instead of being lost.
+      if (r.status === 'failed') db.prepare('DELETE FROM reminders WHERE member_id = ? AND end_date = ?').run(m.id, m.end_date);
       summary.members += 1;
     }
 
@@ -65,7 +73,7 @@ async function runReminders(db, wa, today = todayIST()) {
 
 /** Runs reminders once a day, at or after REMINDER_HOUR_IST (default 9 AM India time). */
 function startReminderScheduler(db, wa, {
-  hour = 9, everyMs = 10 * 60 * 1000, logger = console, onDaily = null,
+  hour = 9, everyMs = 10 * 60 * 1000, logger = console, onDaily = null, billingCfg = null,
 } = {}) {
   let running = false;
   const tick = async () => {
@@ -79,7 +87,7 @@ function startReminderScheduler(db, wa, {
       if (onDaily) {
         try { onDaily(today); } catch (e) { logger.error('[daily] failed', e); }
       }
-      const s = await runReminders(db, wa, today);
+      const s = await runReminders(db, wa, today, billingCfg && billingCfg.enabled ? billingCfg : null);
       logger.log(`[reminders] ${today}: ${s.members} member reminders, ${s.owners} owner summaries`);
     } catch (e) {
       logger.error('[reminders] failed', e);

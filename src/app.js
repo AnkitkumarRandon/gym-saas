@@ -6,7 +6,6 @@ const crypto = require('node:crypto');
 const express = require('express');
 const cookieSession = require('cookie-session');
 const multer = require('multer');
-const bcrypt = require('bcryptjs');
 
 const { DEFAULT_PLANS, tx } = require('./db');
 const {
@@ -25,11 +24,12 @@ const { t } = require('./i18n');
 const legal = require('./legal');
 const V = require('./views');
 const billing = require('./billing');
+const { hashPassword, verifyPassword } = require('./password');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // Compared against when the email is unknown, so login timing doesn't reveal which emails have accounts.
-const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 11);
+const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 /**
  * @param {object} deps
@@ -234,7 +234,13 @@ function createApp({
     else if (db.prepare('SELECT 1 FROM gyms WHERE email = ?').get(values.email)) error = t(L, 'err_email_taken');
     if (error) return render(req, res, t(L, 'signup_title'), V.signupPage({ L, csrf: req.session.csrf, values, error }), 400);
 
-    const hash = await bcrypt.hash(pw, 11);
+    const hash = await hashPassword(pw);
+    // Two signups with the same email at the same moment: the second one would hit the UNIQUE rule.
+    if (db.prepare('SELECT 1 FROM gyms WHERE email = ?').get(values.email)) {
+      return render(req, res, t(L, 'signup_title'), V.signupPage({
+        L, csrf: req.session.csrf, values, error: t(L, 'err_email_taken'),
+      }), 400);
+    }
     const gymId = tx(db, () => {
       const r = db.prepare('INSERT INTO gyms (name, city, owner_name, owner_phone, email, password_hash, lang, trial_ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(values.gym_name, values.city, values.owner_name, phone, values.email, hash, 'en', addDays(today(), billingCfg.trialDays));
@@ -254,13 +260,15 @@ function createApp({
     const { L } = req;
     const email = String(req.body.email || '').trim().toLowerCase().slice(0, 120);
     const gym = db.prepare('SELECT * FROM gyms WHERE email = ?').get(email);
-    const ok = await bcrypt.compare(String(req.body.password || '').slice(0, 200), gym ? gym.password_hash : DUMMY_HASH);
+    const pwIn = String(req.body.password || '').slice(0, 200);
+    const { ok, rehash } = await verifyPassword(pwIn, gym ? gym.password_hash : DUMMY_HASH);
     if (!gym || !ok) {
       return render(req, res, t(L, 'login_title'), V.loginPage({
         L, csrf: req.session.csrf, email, error: t(L, 'err_login'),
       }), 401);
     }
     limits.login.reset(req.ip);
+    if (rehash) db.prepare('UPDATE gyms SET password_hash = ? WHERE id = ?').run(await hashPassword(pwIn), gym.id);
     login(req, gym);
     return res.redirect('/dashboard');
   });
@@ -317,7 +325,7 @@ function createApp({
         L, csrf: req.session.csrf, token: req.params.token, error: t(L, 'err_password'),
       }), 400);
     }
-    const hash = await bcrypt.hash(pw, 11);
+    const hash = await hashPassword(pw);
     tx(db, () => {
       db.prepare('UPDATE gyms SET password_hash = ?, session_version = session_version + 1 WHERE id = ?').run(hash, r.gym_id);
       db.prepare('DELETE FROM password_resets WHERE gym_id = ?').run(r.gym_id);
@@ -516,7 +524,10 @@ function createApp({
   app.post('/members/:id/pause', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
-    if (pauseMember(db, m, today())) {
+    const r = pauseMember(db, m, today());
+    if (r === 'expired') {
+      flash(req, hiEn(req, '', `${m.name}'s membership has already ended, so there are no days to save. Renew it instead.`), 'error');
+    } else if (r) {
       flash(req, hiEn(req, '', `${m.name}'s membership is paused. Their days are saved until you resume it.`));
     }
     res.redirect(`/members/${m.id}`);
@@ -576,7 +587,7 @@ function createApp({
     const members = filterByQuery(db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(req.gym.id), q);
     const done = new Set(db.prepare('SELECT member_id FROM checkins WHERE gym_id = ? AND day = ?').all(req.gym.id, tday).map((r) => r.member_id));
     render(req, res, t(req.L, 'checkin_title'), V.checkinPage({
-      L: req.L, members: members.slice(0, 100), today: tday, csrf: req.session.csrf, q, done,
+      L: req.L, members: members.slice(0, 100), more: Math.max(0, members.length - 100), today: tday, csrf: req.session.csrf, q, done,
     }));
   });
 
@@ -702,12 +713,12 @@ function createApp({
 
   app.post('/settings/password', auth, limit(limits.login, tooMany), async (req, res) => {
     const { L } = req;
-    const ok = await bcrypt.compare(String(req.body.current || '').slice(0, 200), req.gym.password_hash);
+    const { ok } = await verifyPassword(String(req.body.current || '').slice(0, 200), req.gym.password_hash);
     const pw = String(req.body.password || '');
     if (!ok) flash(req, t(L, 'err_current_password'), 'error');
     else if (pw.length < 8 || pw.length > 200) flash(req, t(L, 'err_password'), 'error');
     else {
-      const hash = await bcrypt.hash(pw, 11);
+      const hash = await hashPassword(pw);
       db.prepare('UPDATE gyms SET password_hash = ?, session_version = session_version + 1 WHERE id = ?').run(hash, req.gym.id);
       req.session.sv = req.gym.session_version + 1; // stay logged in on this device
       flash(req, t(L, 'password_changed'));
@@ -731,6 +742,11 @@ function createApp({
   app.post('/billing/start', auth, limit(limits.forgot, tooMany, (req) => `bill${req.gym.id}`), async (req, res) => {
     if (!cf) return res.redirect('/billing');
     const gym = req.gym;
+    // A second subscription would mean a second monthly charge, and its payments wouldn't be matched to the gym.
+    if (['ACTIVE', 'BANK_APPROVAL_PENDING', 'ON_HOLD'].includes(gym.sub_status)) {
+      flash(req, t(req.L, 'bill_already'));
+      return res.redirect('/billing');
+    }
     const base = appUrl || `${req.protocol}://${req.get('host')}`;
     const subscriptionId = `gym${gym.id}-${Date.now().toString(36)}`;
     let sub;

@@ -94,6 +94,8 @@ const en = {
   bill_locked: 'Your free trial or last payment has ended. Start the subscription to keep using GymDesk. Your members and photos are safe.',
   bill_pending: 'Your autopay approval is with your bank. This page updates once Cashfree confirms it.',
   bill_status: 'Autopay status: {status}', bill_start: 'Start subscription', bill_cancel: 'Cancel subscription',
+  bill_already: 'Autopay is already set up for your gym, so nothing new was started.',
+  checkin_more: '{n} more members are not shown. Search a name to find them.',
   bill_cancel_confirm: 'Cancel your GymDesk subscription? You keep access until the end of the period you have paid for.',
   bill_cancelled: 'Your subscription is cancelled. You keep access until {date}.',
   bill_error: 'Cashfree could not start the payment just now. Please try again in a minute.',
