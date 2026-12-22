@@ -129,3 +129,22 @@ test('admin gym page: only for ADMIN_EMAILS, shows the gym and its members, reco
   assert.equal(db.prepare('SELECT paid_until p FROM gyms WHERE id = ?').get(gymId).p, '2027-03-03', 'second month follows the first');
   assert.match(await (await boss.go(`/admin/gyms/${gymId}`)).text(), /manual payment, ₹699, UPI 1234/);
 });
+
+test('broadcasts are capped per gym per month, counting messages still being sent', async (t) => {
+  const { db, client } = start(t, { broadcastMonthly: 3 });
+  const c = client();
+  await c.signup('r@x.in');
+  await c.post('/members/import', { _csrf: await c.csrf('/members/import'), rows: 'Rahul, 9876543210, 22/01/2027\nPriya, 9123456789, 25/01/2027' });
+  assert.match(await (await c.go('/broadcast')).text(), /3 of 3 broadcast messages left this month/);
+  let res = await c.post('/broadcast', { _csrf: await c.csrf('/broadcast'), message: 'Gym closed on Jan 1', audience: 'all' });
+  assert.equal(res.headers.get('location'), '/messages');
+  // Straight away, before the background send has logged anything, a second broadcast must not fit.
+  res = await c.post('/broadcast', { _csrf: await c.csrf('/broadcast'), message: 'New batch at 6 AM', audience: 'all' });
+  assert.equal(res.headers.get('location'), '/broadcast');
+  const page = await (await c.go('/broadcast')).text();
+  assert.match(page, /Not sent: this would send 2 messages, and 1 of your 3 broadcast messages are left this month/);
+  assert.match(page, /resets on 1 Jan 2027/);
+  await new Promise((r) => { setTimeout(r, 50); });
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM messages WHERE kind = 'broadcast'").get().c, 2);
+  assert.match(await (await c.go('/broadcast')).text(), /1 of 3 broadcast messages left/);
+});
