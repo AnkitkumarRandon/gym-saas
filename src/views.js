@@ -7,6 +7,13 @@ const {
   html, raw, fmtDate, fmtDateTime, fmtPhone, inr, addDays,
 } = require('./util');
 const { memberState, daysLeft } = require('./members');
+const { memberText } = require('./reminders');
+
+// Click-to-chat link that opens WhatsApp on the owner's own phone with the renewal reminder already typed.
+// Works today with no WhatsApp Business setup and costs nothing per message.
+function waRemindLink(gym, m, today) {
+  return `https://wa.me/${m.phone}?text=${encodeURIComponent(memberText(gym, m, daysLeft(m, today), today))}`;
+}
 const { t, monthsText } = require('./i18n');
 
 const brandName = () => process.env.BRAND_NAME || 'GymDesk';
@@ -68,7 +75,7 @@ function layout({
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="preload" href="/static/fonts/mukta-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=7">
+<link rel="stylesheet" href="/static/style.css?v=8">
 <script src="/static/app.js?v=7" defer></script>
 ${headExtra}
 </head>
@@ -258,7 +265,7 @@ function memberRow(L, m, today, days, extra = '') {
 }
 
 function dashboard({
-  L, gym, today, stats, ending, expired, checkedIn, plans, csrf, total,
+  L, gym, today, stats, ending, expired, checkedIn, plans, csrf, total, dues = { amount: 0, count: 0 }, waLive = false,
 }) {
   const days = gym.reminder_days;
   if (!total) {
@@ -268,6 +275,7 @@ function dashboard({
       <h1>${t(L, 'welcome_title', { name: gym.owner_name })}</h1>
       <p class="muted">${t(L, 'welcome_sub')}</p>
       <a class="btn big" href="/members/new">${t(L, 'members_empty_cta')}</a>
+      <p><a class="btn ghost" href="/members/import">${t(L, 'import_cta')}</a></p>
       <p class="small"><a href="/settings#plans">${t(L, 'welcome_plans')}</a></p>
     </section>`;
   }
@@ -284,11 +292,12 @@ function dashboard({
     ${stat('expired', stats.expired, t(L, 'stat_expired'))}
   </div>
   <p class="muted small today-line">${t(L, 'today_line', { n: checkedIn, amount: inr(stats.collected) })}</p>
+  ${dues.count ? html`<a class="dues" href="/members?state=ending"><b>${inr(dues.amount)}</b> <span>${t(L, dues.count === 1 ? 'dues_line_one' : 'dues_line', { n: dues.count })}</span></a>` : ''}
 
   <section class="panel">
     <h2>${t(L, 'attention_title')}</h2>
     ${attention.length
-    ? html`<ul class="list">${attention.map((m) => memberRow(L, m, today, days, quickRenew(L, m, plans, csrf)))}</ul>`
+    ? html`<ul class="list">${attention.map((m) => memberRow(L, m, today, days, html`<span class="row-actions">${waLive ? '' : html`<a class="btn small ghost" href="${waRemindLink(gym, m, today)}" target="_blank" rel="noopener" aria-label="${t(L, 'wa_remind')}">${icon('chat')}</a>`}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>`
     : html`<p class="empty">${t(L, 'attention_none')}</p>`}
   </section>
   <p class="small quiet-links"><a href="/broadcast">${t(L, 'broadcast_link')}</a></p>`;
@@ -299,7 +308,7 @@ function membersPage({
 }) {
   const tab = (key, label) => html`<a class="tab ${state === key ? 'on' : ''}" href="/members?state=${key}${q ? `&q=${encodeURIComponent(q)}` : ''}">${label} <span>${counts[key]}</span></a>`;
   return html`
-  <h1 class="page-title">${t(L, 'members_title')}</h1>
+  <div class="head-row"><h1 class="page-title">${t(L, 'members_title')}</h1><a class="btn small ghost" href="/members/import">${t(L, 'import_short')}</a></div>
   <form class="search" method="get" action="/members" role="search">
     <input type="hidden" name="state" value="${state}">
     <input name="q" type="search" placeholder="${t(L, 'search')}" value="${q}" aria-label="${t(L, 'search')}">
@@ -381,7 +390,7 @@ function memberForm({
 }
 
 function memberPage({
-  L, gym, m, today, csrf, payments, plans, checkins,
+  L, gym, m, today, csrf, payments, plans, checkins, waLive = false,
 }) {
   const st = memberState(m, today, gym.reminder_days);
   const left = daysLeft(m, today);
@@ -410,8 +419,10 @@ function memberPage({
       ${st === 'paused' ? html`<p class="muted small">${t(L, 'resume_hint')}</p>` : ''}
     </div>
     <div class="quick-actions">
-      <a class="qa" href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${icon('chat')}<span>${t(L, 'whatsapp')}</span></a>
-      ${st === 'ending' || st === 'expired' ? html`<form method="post" action="/members/${m.id}/remind" class="inline">${hidden}<button class="qa">${icon('broadcast')}<span>${t(L, 'remind_short')}</span></button></form>` : ''}
+      ${(st === 'ending' || st === 'expired') && !waLive
+    ? html`<a class="qa" href="${waRemindLink(gym, m, today)}" target="_blank" rel="noopener">${icon('chat')}<span>${t(L, 'wa_remind')}</span></a>`
+    : html`<a class="qa" href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${icon('chat')}<span>${t(L, 'whatsapp')}</span></a>`}
+      ${(st === 'ending' || st === 'expired') && waLive ? html`<form method="post" action="/members/${m.id}/remind" class="inline">${hidden}<button class="qa">${icon('broadcast')}<span>${t(L, 'remind_short')}</span></button></form>` : ''}
       ${st === 'active' || st === 'ending' ? html`<form method="post" action="/members/${m.id}/pause" class="inline">${hidden}<button class="qa">${icon('pause')}<span>${t(L, 'pause_short')}</span></button></form>` : ''}
       <a class="qa" href="/members/${m.id}/edit">${icon('edit')}<span>${t(L, 'edit')}</span></a>
     </div>
@@ -635,10 +646,72 @@ function adminPage({ gyms, totals }) {
     <div><b>${inr(totals.mrr)}</b><span>Monthly revenue</span></div>` : ''}
   </div>
   <ul class="list admin-list">${gyms.map((g) => html`<li>
-    <div class="name">${g.name}${g.city ? `, ${g.city}` : ''}</div>
+    <div class="name"><a href="/admin/gyms/${g.id}">${g.name}${g.city ? `, ${g.city}` : ''}</a></div>
     <div class="sub">${g.owner_name}, ${fmtPhone(g.owner_phone)}, ${g.email}</div>
+    ${g.address ? html`<div class="sub">${g.address}</div>` : ''}
     <div class="sub">${g.members} members. Joined ${fmtDate(g.created_at.slice(0, 10))}${g.last_login_at ? `. Last login ${fmtDateTime(g.last_login_at)}` : ''}</div>
     ${g.bill ? html`<div class="sub">Billing: ${g.bill}${g.paid_until ? `, paid until ${fmtDate(g.paid_until)}` : ''}${g.sub_status ? `, autopay ${g.sub_status.toLowerCase()}` : ''}</div>` : ''}
+  </li>`)}</ul>
+  </div>`;
+}
+
+function importPage({
+  L, csrf, plans, result = null, text = '',
+}) {
+  return html`
+  <div class="narrow">
+  <a class="back" href="/members">${icon('back')}<span>${t(L, 'members_title')}</span></a>
+  <h1 class="page-title">${t(L, 'import_title')}</h1>
+  ${result ? html`<div class="flash ${result.errors.length ? 'error' : 'ok'}" role="status">${t(L, 'import_done', { n: result.added, s: result.errors.length })}</div>
+    ${result.errors.length ? html`<ul class="list plain small">${result.errors.slice(0, 100).map((e) => html`<li>${t(L, 'import_row', { n: e.line })}: ${e.reason}${e.text ? html` <span class="muted">(${e.text.slice(0, 60)})</span>` : ''}</li>`)}</ul>` : ''}` : ''}
+  <p class="muted">${t(L, 'import_sub')}</p>
+  <pre class="example">Rahul Sharma, 98765 43210, 31/01/2027, 800
+Priya Verma, 9123456789, 15-02-2027
+Aman, 9988776655</pre>
+  <form method="post" action="/members/import" class="form card">
+    <input type="hidden" name="_csrf" value="${csrf}">
+    <label>${t(L, 'import_rows')}<textarea name="rows" rows="10" required placeholder="Name, phone, valid till, fee">${text}</textarea></label>
+    <label>${t(L, 'import_plan')}<select name="plan_id">${plans.map((p, i) => planOption(L, p, i === 0))}</select></label>
+    <button class="btn big wide">${t(L, 'import_btn')}</button>
+    <p class="muted small">${t(L, 'import_note')}</p>
+  </form>
+  </div>`;
+}
+
+function adminGymPage({
+  g, members, events, csrf, bill, price,
+}) {
+  const counts = members.reduce((a, m) => { a[m.state] = (a[m.state] || 0) + 1; return a; }, {});
+  return html`
+  <div class="admin-page">
+  <a class="back" href="/admin">${icon('back')}<span>Admin</span></a>
+  <h1>${g.name}</h1>
+  <dl class="facts">
+    <dt>Owner</dt><dd>${g.owner_name}</dd>
+    <dt>WhatsApp</dt><dd><a href="https://wa.me/${g.owner_phone}" target="_blank" rel="noopener">${fmtPhone(g.owner_phone)}</a></dd>
+    <dt>Email</dt><dd>${g.email}</dd>
+    <dt>City</dt><dd>${g.city || '-'}</dd>
+    <dt>Address</dt><dd>${g.address || '-'}</dd>
+    <dt>Joined</dt><dd>${fmtDate(String(g.created_at).slice(0, 10))}${g.last_login_at ? `, last login ${fmtDateTime(g.last_login_at)}` : ''}</dd>
+    <dt>Billing</dt><dd>${bill.state}${g.trial_ends_at ? `, trial till ${fmtDate(g.trial_ends_at)}` : ''}${g.paid_until ? `, paid until ${fmtDate(g.paid_until)}` : ''}${g.sub_status ? `, autopay ${g.sub_status.toLowerCase()}` : ''}</dd>
+  </dl>
+  <section class="card">
+    <h2>Record a payment</h2>
+    <p class="muted small">For an owner who paid you by UPI or cash. It extends their access from the end of their paid period (or today).</p>
+    <form method="post" action="/admin/gyms/${g.id}/payment" class="form" data-confirm="Record this payment for ${g.name}?">
+      <input type="hidden" name="_csrf" value="${csrf}">
+      <label>Months<input name="months" type="number" min="1" max="24" value="1" required></label>
+      <label>Amount received (₹)<input name="amount" type="number" min="0" max="1000000" value="${price}" required></label>
+      <label>Note (UPI ref, cash)<input name="note" maxlength="80"></label>
+      <button class="btn">Record payment</button>
+    </form>
+    ${events.length ? html`<ul class="list plain small">${events.map((e) => html`<li>${fmtDateTime(e.created_at)}: ${e.type.toLowerCase().replace(/_/g, ' ')}${e.amount !== null ? `, ${inr(e.amount)}` : ''}${e.status ? `, ${e.status}` : ''}</li>`)}</ul>` : ''}
+  </section>
+  <h2>Members (${members.length})</h2>
+  <p class="muted small">${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')}</p>
+  <ul class="list admin-list">${members.map((m) => html`<li>
+    <div class="name">${m.name} <span class="chip ${m.state}">${m.state}</span></div>
+    <div class="sub">${fmtPhone(m.phone)}. Valid till ${fmtDate(m.end_date)}. ${inr(m.fee)} for ${m.plan_months} month${m.plan_months === 1 ? '' : 's'}</div>
   </li>`)}</ul>
   </div>`;
 }
@@ -650,4 +723,5 @@ function errorPage(L, status) {
 module.exports = {
   layout, landing, signupPage, loginPage, forgotPage, resetPage, dashboard, membersPage, memberForm, memberPage,
   checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage, billingPage, checkoutPage,
+  importPage, adminGymPage, waRemindLink,
 };

@@ -117,6 +117,14 @@ const en = {
   renew_confirm: 'Renew {name} for {plan} at {price}?', renew_will: 'Renews for {plan} at {price}.', renew_other: 'Renew with another plan or amount',
   history: 'Payments and visits', whatsapp: 'WhatsApp', remind_short: 'Remind', pause_short: 'Pause',
   more_options: 'Joining date, fee and notes',
+  wa_remind: 'Remind on WhatsApp',
+  dues_line: 'to collect from {n} members whose plans are ending or ended this month',
+  dues_line_one: 'to collect from 1 member whose plan is ending or ended this month',
+  import_cta: 'Import members from Excel', import_short: 'Import', import_title: 'Import members',
+  import_sub: 'Copy the rows from Excel, Google Sheets or your register and paste them here. One member per line: name, phone, valid till, fee. Valid till and fee can be left out.',
+  import_rows: 'Members', import_plan: 'Plan for these members (used when a row has no date or fee)',
+  import_btn: 'Import members', import_done: '{n} members added. {s} rows skipped.', import_row: 'Row {n}',
+  import_note: 'Members already in your list (same phone number) are skipped. Rows that could not be read stay in the box so you can fix them.',
   not_found: 'Page not found', back_home: 'Back to home', server_error: 'Something went wrong. Please try again.',
 };
 

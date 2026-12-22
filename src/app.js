@@ -9,7 +9,7 @@ const multer = require('multer');
 
 const { DEFAULT_PLANS, tx } = require('./db');
 const {
-  todayIST, normalizePhone, isDate, planEnd, fmtDate, fmtPhone, html, addDays,
+  todayIST, normalizePhone, isDate, planEnd, fmtDate, fmtPhone, html, addDays, addMonths,
 } = require('./util');
 const {
   memberState, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn,
@@ -17,6 +17,7 @@ const {
 const { savePhoto, photoPath, deletePhoto } = require('./photos');
 const { sendAndLog } = require('./whatsapp');
 const { remindMember } = require('./reminders');
+const { parseImport } = require('./importer');
 const {
   createLimiter, limit, requestLogger, securityHeaders,
 } = require('./security');
@@ -345,11 +346,18 @@ function createApp({
     };
     const ending = [];
     const expired = [];
+    // Money to collect: plans ending soon plus plans that ended in the last 30 days (not paused).
+    const dues = { amount: 0, count: 0 };
+    const since = addDays(tday, -30);
     for (const m of all) {
       const st = memberState(m, tday, gym.reminder_days);
       stats[st] += 1;
       if (st === 'ending') ending.push(m);
       if (st === 'expired') expired.push(m);
+      if (st === 'ending' || (st === 'expired' && m.end_date >= since)) {
+        dues.amount += m.fee || 0;
+        dues.count += 1;
+      }
     }
     stats.active += stats.ending; // "Active" counts everyone whose plan is running
     stats.collected = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE gym_id = ? AND substr(paid_on, 1, 7) = ?')
@@ -362,6 +370,7 @@ function createApp({
     ];
     render(req, res, t(L, 'nav_home'), V.dashboard({
       L, gym, today: tday, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, setup, plans: plansOf(gym.id), csrf: req.session.csrf, total: all.length,
+      dues, waLive: wa.live,
     }));
   });
 
@@ -460,13 +469,48 @@ function createApp({
     return res.redirect(`/members/${id}`);
   });
 
+  // ---------- bulk import (paste from Excel / Google Sheets) ----------
+  app.get('/members/import', auth, (req, res) => {
+    render(req, res, t(req.L, 'import_title'), V.importPage({ L: req.L, csrf: req.session.csrf, plans: plansOf(req.gym.id) }));
+  });
+
+  app.post('/members/import', auth, (req, res) => {
+    const { gym, L } = req;
+    const plans = plansOf(gym.id);
+    const plan = plans.find((p) => String(p.id) === String(req.body.plan_id)) || plans[0];
+    const text = String(req.body.rows || '').slice(0, 200000);
+    const tday = today();
+    const { rows, errors } = parseImport(text, { today: tday, months: plan ? plan.months : 1, fee: plan ? plan.price : 0 });
+    const existing = new Set(db.prepare('SELECT phone FROM members WHERE gym_id = ?').all(gym.id).map((r) => r.phone));
+    let added = 0;
+    tx(db, () => {
+      const ins = db.prepare(`INSERT INTO members (gym_id, name, phone, join_date, plan_id, plan_months, fee, end_date, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const r of rows) {
+        if (existing.has(r.phone)) {
+          errors.push({ line: r.line, text: `${r.name}, ${fmtPhone(r.phone)}`, reason: 'a member with this number is already in your list' });
+          continue;
+        }
+        existing.add(r.phone);
+        // Imported members paid before they were added here, so no payment is recorded (it would inflate this month).
+        ins.run(gym.id, r.name, r.phone, r.end_date < tday ? r.end_date : tday, plan ? plan.id : null, plan ? plan.months : 1, r.fee, r.end_date, 'Imported');
+        added += 1;
+      }
+    });
+    errors.sort((a, b) => a.line - b.line);
+    logger.log(`[import] gym ${gym.id}: ${added} added, ${errors.length} skipped`);
+    return render(req, res, t(L, 'import_title'), V.importPage({
+      L, csrf: req.session.csrf, plans, result: { added, errors }, text: errors.length ? errors.map((e) => e.text).filter(Boolean).join('\n') : '',
+    }));
+  });
+
   app.get('/members/:id', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
     const payments = db.prepare('SELECT * FROM payments WHERE member_id = ? ORDER BY paid_on DESC, id DESC LIMIT 50').all(m.id);
     const checkins = db.prepare('SELECT day FROM checkins WHERE member_id = ? ORDER BY day DESC LIMIT 10').all(m.id);
     render(req, res, m.name, V.memberPage({
-      L: req.L, gym: req.gym, m, today: today(), csrf: req.session.csrf, payments, plans: plansOf(req.gym.id), checkins,
+      L: req.L, gym: req.gym, m, today: today(), csrf: req.session.csrf, payments, plans: plansOf(req.gym.id), checkins, waLive: wa.live,
     }));
   });
 
@@ -800,6 +844,45 @@ function createApp({
       mrr: paying * billingCfg.price,
     };
     return render(req, res, 'Admin', V.adminPage({ gyms, totals }));
+  });
+
+  // One gym and its members (read-only), plus a way to record a payment the owner made by UPI or cash.
+  app.get('/admin/gyms/:id', auth, (req, res) => {
+    if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    const g = db.prepare('SELECT * FROM gyms WHERE id = ?').get(Number(req.params.id));
+    if (!g) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    const tday = today();
+    const members = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(g.id)
+      .map((m) => ({ ...m, state: memberState(m, tday, g.reminder_days) }));
+    const events = db.prepare('SELECT * FROM billing_events WHERE gym_id = ? ORDER BY id DESC LIMIT 20').all(g.id);
+    return render(req, res, `Admin: ${g.name}`, V.adminGymPage({
+      g, members, events, csrf: req.session.csrf, bill: billing.accessFor(g, billingCfg, tday), price: billingCfg.price,
+    }));
+  });
+
+  app.post('/admin/gyms/:id/payment', auth, (req, res) => {
+    if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    const g = db.prepare('SELECT * FROM gyms WHERE id = ?').get(Number(req.params.id));
+    if (!g) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    const months = Math.round(Number(req.body.months));
+    const amount = Math.round(Number(req.body.amount));
+    if (!(months >= 1 && months <= 24) || !(amount >= 0 && amount <= 1000000)) {
+      flash(req, 'Check the months (1 to 24) and the amount.', 'error');
+      return res.redirect(`/admin/gyms/${g.id}`);
+    }
+    const tday = today();
+    // The paid period starts after whatever the gym already has (paid days or free trial), else today.
+    const covered = [g.paid_until || '', billing.trialEnd(g, billingCfg)].sort().pop();
+    const from = covered >= tday ? addDays(covered, 1) : tday;
+    const until = addDays(addMonths(from, months), -1);
+    tx(db, () => {
+      db.prepare('UPDATE gyms SET paid_until = ? WHERE id = ?').run(until, g.id);
+      db.prepare('INSERT INTO billing_events (gym_id, type, status, amount, payment_id) VALUES (?, ?, ?, ?, ?)')
+        .run(g.id, 'MANUAL_PAYMENT', String(req.body.note || '').trim().slice(0, 80) || 'manual', amount, null);
+    });
+    logger.log(`[admin] ${req.gym.email} recorded ${amount} for gym ${g.id}: paid until ${until}`);
+    flash(req, `Recorded. ${g.name} is paid until ${fmtDate(until)}.`);
+    return res.redirect(`/admin/gyms/${g.id}`);
   });
 
   app.use((req, res) => render(req, res, '', V.errorPage(req.L || 'en', 404), 404));
