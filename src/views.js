@@ -484,7 +484,7 @@ function checkinPage({
 }
 
 function broadcastPage({
-  L, csrf, counts, gym, waLive,
+  L, csrf, counts, gym, waLive, allowance = null,
 }) {
   return html`
   <div class="narrow">
@@ -501,6 +501,7 @@ function broadcastPage({
       </select>
     </label>
     <p class="muted small">${t(L, 'broadcast_prefix', { gym: gym.name })} ${waLive ? '' : t(L, 'test_mode_note')}</p>
+    ${allowance ? html`<p class="muted small">${t(L, 'broadcast_left', { left: allowance.left, limit: allowance.limit, date: fmtDate(allowance.resets) })}</p>` : ''}
     <button class="btn">${t(L, 'send_broadcast')}</button>
   </form>
   </div>`;

@@ -36,6 +36,7 @@ const app = createApp({
   trustProxy: process.env.TRUST_PROXY === 'true',
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
   billingCfg: billingConfig(process.env),
+  broadcastMonthly: Math.max(0, Math.round(Number(process.env.BROADCAST_MONTHLY_MESSAGES ?? 300)) || 0),
   adminEmails: String(process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
 });
 
