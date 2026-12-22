@@ -46,6 +46,7 @@ const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAA
 function createApp({
   db, wa, mailer, dataDir, sessionSecret, cookieSecure = false, trustProxy = false, today = todayIST,
   appUrl = '', adminEmails = [], logger = console, billingCfg = billing.billingConfig({}), cashfree = null,
+  broadcastMonthly = 300,
 }) {
   const cf = cashfree || (billingCfg.enabled ? billing.createCashfree(billingCfg) : null);
   const app = express();
@@ -652,6 +653,22 @@ function createApp({
     return all.filter((m) => ['active', 'ending'].includes(memberState(m, tday, days)));
   }
 
+  // Broadcast messages are WhatsApp "marketing" messages, charged per message (about ₹0.86 + GST each in India),
+  // so each gym gets a monthly allowance of broadcast messages (BROADCAST_MONTHLY_MESSAGES, default 300).
+  // Messages still being sent in the background count too, so two quick broadcasts can't slip past the limit.
+  const sendingNow = new Map();
+  function broadcastAllowance(gymId) {
+    const month = today().slice(0, 7);
+    const from = new Date(`${month}-01T00:00:00+05:30`).toISOString().slice(0, 19);
+    const used = db.prepare("SELECT COUNT(*) c FROM messages WHERE gym_id = ? AND kind = 'broadcast' AND status != 'failed' AND created_at >= ?")
+      .get(gymId, from).c + (sendingNow.get(gymId) || 0);
+    const [y, m] = month.split('-').map(Number);
+    const resets = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`;
+    return {
+      limit: broadcastMonthly, used, left: Math.max(0, broadcastMonthly - used), resets,
+    };
+  }
+
   app.get('/broadcast', auth, (req, res) => {
     const tday = today();
     const d = req.gym.reminder_days;
@@ -661,7 +678,7 @@ function createApp({
       expired: audience(req.gym.id, 'expired', tday, d).length,
     };
     render(req, res, t(req.L, 'broadcast_title'), V.broadcastPage({
-      L: req.L, csrf: req.session.csrf, counts, gym: req.gym, waLive: wa.live,
+      L: req.L, csrf: req.session.csrf, counts, gym: req.gym, waLive: wa.live, allowance: broadcastAllowance(req.gym.id),
     }));
   });
 
@@ -674,14 +691,29 @@ function createApp({
     }
     const kind = ['current', 'all', 'expired'].includes(req.body.audience) ? req.body.audience : 'current';
     const people = audience(gym.id, kind, today(), gym.reminder_days);
+    const allow = broadcastAllowance(gym.id);
+    if (people.length > allow.left) {
+      flash(req, t(L, 'broadcast_over', {
+        n: people.length, left: allow.left, limit: allow.limit, date: fmtDate(allow.resets),
+      }), 'error');
+      return res.redirect('/broadcast');
+    }
+    sendingNow.set(gym.id, (sendingNow.get(gym.id) || 0) + people.length);
     // Send in the background, gently paced, so the page returns at once. Results show on the Messages page.
     (async () => {
-      for (const m of people) {
-        await sendAndLog(db, wa, {
-          gymId: gym.id, memberId: m.id, to: m.phone, kind: 'broadcast', lang: 'en',
-          text: `${gym.name}: ${message}`, params: [gym.name, message],
-        });
-        if (wa.live) await new Promise((r) => { setTimeout(r, 250); });
+      let left = people.length;
+      try {
+        for (const m of people) {
+          await sendAndLog(db, wa, {
+            gymId: gym.id, memberId: m.id, to: m.phone, kind: 'broadcast', lang: 'en',
+            text: `${gym.name}: ${message}`, params: [gym.name, message],
+          });
+          left -= 1;
+          sendingNow.set(gym.id, sendingNow.get(gym.id) - 1); // now counted from the Messages log instead
+          if (wa.live) await new Promise((r) => { setTimeout(r, 250); });
+        }
+      } finally {
+        sendingNow.set(gym.id, Math.max(0, sendingNow.get(gym.id) - left));
       }
       logger.log(`[broadcast] gym ${gym.id}: ${people.length} messages`);
     })().catch((e) => logger.error('[broadcast] failed', e));

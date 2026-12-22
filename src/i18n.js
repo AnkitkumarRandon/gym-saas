@@ -70,6 +70,8 @@ const en = {
   aud_expired: 'Expired members only ({n})', broadcast_prefix: 'Each message starts with "{gym}:".',
   test_mode_note: 'Test mode is on, so nothing is sent yet.', send_broadcast: 'Send broadcast',
   confirm_broadcast: 'Send this message on WhatsApp?',
+  broadcast_left: '{left} of {limit} broadcast messages left this month (one message per member). The count resets on {date}.',
+  broadcast_over: 'Not sent: this would send {n} messages, and {left} of your {limit} broadcast messages are left this month. Pick a smaller group, or wait until {date}.',
   messages_title: 'Messages', messages_sub: 'The last 200 WhatsApp messages from this gym.', messages_none: 'No messages yet.',
   kind_broadcast: 'Broadcast', kind_reminder_member: 'Reminder to member', kind_reminder_owner: 'Reminder to you', kind_test: 'Test',
   st_sent: 'sent', st_failed: 'failed', st_dry_run: 'test mode',
