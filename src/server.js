@@ -49,6 +49,7 @@ let timer = null;
 if (process.env.REMINDERS !== 'off') {
   timer = startReminderScheduler(db, wa, {
     hour: Number(process.env.REMINDER_HOUR_IST || 9),
+    billingCfg: billingConfig(process.env),
     onDaily: (day) => console.log(`[backup] ${backupDb(db, dataDir, day)}`),
   });
 }

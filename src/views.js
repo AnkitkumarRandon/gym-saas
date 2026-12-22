@@ -450,7 +450,7 @@ function memberPage({
 }
 
 function checkinPage({
-  L, members, today, csrf, q, done,
+  L, members, today, csrf, q, done, more = 0,
 }) {
   return html`
   <h1 class="page-title">${t(L, 'checkin_title')}</h1>
@@ -469,7 +469,7 @@ function checkinPage({
       : html`<form method="post" action="/members/${m.id}/checkin?back=checkin"><input type="hidden" name="_csrf" value="${csrf}"><button class="btn small">${t(L, 'checkin_btn')}</button></form>`}
     </li>`;
   })}
-  </ul>` : html`<p class="empty">${q ? t(L, 'members_none_match') : t(L, 'members_empty')}</p>`}`;
+  </ul>${more ? html`<p class="muted small">${t(L, 'checkin_more', { n: more })}</p>` : ''}` : html`<p class="empty">${q ? t(L, 'members_none_match') : t(L, 'members_empty')}</p>`}`;
 }
 
 function broadcastPage({

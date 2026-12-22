@@ -37,8 +37,11 @@ function getMember(db, gymId, id) {
   return db.prepare('SELECT * FROM members WHERE id = ? AND gym_id = ?').get(Number(id), gymId) || null;
 }
 
+/** Pause a running membership. Returns true, false (already paused) or 'expired' (nothing left to save). */
 function pauseMember(db, member, today) {
   if (member.status === 'paused') return false;
+  // Pausing after the end date and resuming later would push the end date forward: free days.
+  if (member.end_date < today) return 'expired';
   tx(db, () => {
     db.prepare("UPDATE members SET status = 'paused', paused_on = ? WHERE id = ?").run(today, member.id);
     db.prepare('INSERT INTO pauses (member_id, paused_on) VALUES (?, ?)').run(member.id, today);
