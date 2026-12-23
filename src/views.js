@@ -90,13 +90,19 @@ const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidde
 <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></g></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
 <symbol id="i-logout" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/></g></symbol>
+<symbol id="i-qr" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/></g><g fill="currentColor"><rect x="14" y="14" width="3" height="3"/><rect x="17.5" y="17.5" width="3" height="3"/><rect x="14" y="18.5" width="2" height="2"/><rect x="18.5" y="14" width="2" height="2"/></g></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5V20h14v-7.5M12 8.5V20"/><path d="M12 8.5C10.5 5 7 4.5 7 6.8 7 8.5 12 8.5 12 8.5zM12 8.5c1.5-3.5 5-4 5-1.7 0 1.7-5 1.7-5 1.7z"/></g></symbol>
+<symbol id="i-sleep" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/><path d="M15 4h4l-4 4h4"/></g></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 13.5 6.5 5h11l2.5 8.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/></g></symbol>
+<symbol id="i-print" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="1.5"/><path d="M7 14h10v6.5H7z"/></g></symbol>
 <symbol id="i-dumbbell" viewBox="0 0 24 24"><g fill="currentColor"><rect x="1.5" y="9" width="2.5" height="6" rx="1"/><rect x="20" y="9" width="2.5" height="6" rx="1"/><rect x="4.5" y="6.5" width="3.5" height="11" rx="1.2"/><rect x="16" y="6.5" width="3.5" height="11" rx="1.2"/><rect x="8" y="10.8" width="8" height="2.4" rx=".8"/></g></symbol>
 </svg>`;
 const icon = (name, cls = 'ic') => raw(`<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`);
 
 function layout({
-  L, title, gym, csrf, flash, body, waLive, description, active = '', bill = null, headExtra = '', admin = null,
+  L, title, gym, csrf, flash, body, waLive, description, active = '', bill = null, headExtra = '', admin = null, bare = false,
 }) {
+  if (bare) gym = null; // public join page: a member's view, never the owner's menus
   const tab = (href, key, ic, name) => html`<a href="${href}" class="tab-link ${active === name ? 'on' : ''}" ${active === name ? raw('aria-current="page"') : ''}>${icon(ic)}<span>${t(L, key)}</span></a>`;
   const trial = bill && (bill.state === 'trial' || bill.state === 'grace') && active !== 'billing';
   return html`<!doctype html>
@@ -112,8 +118,8 @@ function layout({
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="preload" href="/static/fonts/mukta-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=20">
-<script src="/static/app.js?v=8" defer></script>
+<link rel="stylesheet" href="/static/style.css?v=21">
+<script src="/static/app.js?v=9" defer></script>
 ${headExtra}
 </head>
 <body class="${gym ? 'app' : 'site'}">
@@ -122,7 +128,7 @@ ${raw(ICONS)}
   ${admin ? html`<a class="brand" href="/admin"><span class="brand-mark">${icon('dumbbell')}</span><span class="brand-name">${brandName()} Admin</span></a>
   <nav class="top-nav"><form method="post" action="/admin/logout" class="inline"><input type="hidden" name="_csrf" value="${csrf}"><button class="top-link link">${t(L, 'logout')}</button></form></nav>`
     : html`<a class="brand" href="${gym ? '/dashboard' : '/'}">${gym ? '' : html`<span class="brand-mark">${icon('dumbbell')}</span>`}<span class="brand-name">${gym ? gym.name : brandName()}</span></a>
-  ${gym ? '' : html`<nav class="top-nav"><a class="top-link" href="/login">${t(L, 'cta_login')}</a><a class="btn small top-cta" href="/signup">${t(L, 'cta_signup_short')}</a></nav>`}`}
+  ${gym || bare ? '' : html`<nav class="top-nav"><a class="top-link" href="/login">${t(L, 'cta_login')}</a><a class="btn small top-cta" href="/signup">${t(L, 'cta_signup_short')}</a></nav>`}`}
 </header>
 ${trial ? html`<a class="trial-bar ${bill.state}" href="/billing">${icon('bolt')}<span>${bill.state === 'trial' ? t(L, 'bill_banner_trial', { n: bill.daysLeft }) : t(L, 'bill_banner_grace')} <u>${t(L, 'bill_banner_cta')}</u></span></a>` : ''}
 <main>
@@ -139,7 +145,7 @@ ${gym ? html`
   ${tab('/settings', 'nav_more', 'more', 'more')}
   <a class="btn side-add" href="/members/new">${icon('plus')}<span>${t(L, 'add_title')}</span></a>
   ${trial ? html`<a class="side-trial" href="/billing"><b>${bill.state === 'trial' ? t(L, 'side_trial', { n: bill.daysLeft }) : t(L, 'bill_banner_grace')}</b><span>${t(L, 'bill_banner_cta')}</span></a>` : ''}
-</nav>` : html`
+</nav>` : bare ? html`<footer class="foot bare-foot"><span>${t(L, 'join_powered', { brand: brandName() })}</span></footer>` : html`
 <footer class="foot">
   <a class="brand foot-brand" href="/"><span class="brand-mark">${icon('dumbbell')}</span><span class="brand-name">${brandName()}</span></a>
   <nav>
@@ -363,8 +369,27 @@ const searchBox = (L, { action, q = '', hidden = '', autofocus = false }) => htm
     <input name="q" type="search" placeholder="${t(L, 'search')}" value="${q}" aria-label="${t(L, 'search')}" enterkeyhint="search" autocomplete="off" ${autofocus ? raw('autofocus') : ''}>
   </form>`;
 
+// Home: plans ending soon, grouped the way owners plan their calls (ended, today, this week, next two weeks).
+function renewalsPanel(L, {
+  buckets, due, today, days, plans, csrf, remind,
+}) {
+  const all = buckets[due] || [];
+  const list = all.slice(0, 30); // the rest are one tap away in Members
+  const total = Object.values(buckets).reduce((a, b) => a + b.length, 0);
+  const chip = (key) => html`<a class="due-chip due-${key} ${due === key ? 'on' : ''}" href="/dashboard?due=${key}#renewals" ${due === key ? raw('aria-current="true"') : ''}><span>${t(L, `due_${key}`)}</span><b>${buckets[key].length}</b></a>`;
+  return html`<section class="panel dash-main" id="renewals">
+    <div class="panel-head"><h2>${t(L, 'renewals_title')}</h2>${total ? html`<span class="count">${total}</span>` : ''}</div>
+    <nav class="due-chips" aria-label="${t(L, 'renewals_title')}">${['ended', 'today', 'd3', 'd7', 'd15'].map(chip)}</nav>
+    ${list.length
+    ? html`<ul class="list">${list.map((m) => memberRow(L, m, today, days, html`<span class="row-actions">${remind(m)}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>
+      ${all.length > list.length ? html`<a class="see-all" href="/members?state=${due === 'ended' ? 'expired' : 'ending'}">${t(L, 'due_see_all', { n: all.length })}</a>` : ''}`
+    : html`<p class="empty all-good">${t(L, total ? `due_none_${due}` : 'attention_none')}</p>`}
+  </section>`;
+}
+
 function dashboard({
   L, gym, today, stats, ending, expired, checkedIn, plans, csrf, total, dues = { amount: 0, count: 0 }, waLive = false,
+  buckets = null, due = 'd3', away = null, requests = 0,
 }) {
   const days = gym.reminder_days;
   if (!total) {
@@ -410,21 +435,41 @@ function dashboard({
       ${stat('expired', stats.expired, t(L, 'stat_expired'))}
     </div>
   </div>
-  <section class="panel dash-main">
+  ${buckets ? renewalsPanel(L, {
+    buckets, due, today, days, plans, csrf, remind,
+  }) : html`<section class="panel dash-main">
     <div class="panel-head"><h2>${t(L, 'attention_title')}</h2>${attention.length ? html`<span class="count">${attention.length}</span>` : ''}</div>
     ${attention.length
     ? html`<ul class="list">${attention.map((m) => memberRow(L, m, today, days, html`<span class="row-actions">${remind(m)}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>`
     : html`<p class="empty all-good">${t(L, 'attention_none')}</p>`}
-  </section>
+  </section>`}
   <div class="dash-extra">
+    ${requests ? html`<a class="nudge req" href="/members/requests">${icon('inbox')}<span><b>${t(L, requests === 1 ? 'req_nudge_one' : 'req_nudge', { n: requests })}</b><em>${t(L, 'req_nudge_sub')}</em></span>${icon('next')}</a>` : ''}
+    ${away && away.length ? html`<a class="nudge away" href="/members?state=away">${icon('sleep')}<span><b>${t(L, away.length === 1 ? 'away_nudge_one' : 'away_nudge', { n: away.length })}</b><em>${t(L, 'away_nudge_sub')}</em></span>${icon('next')}</a>` : ''}
     ${waLive ? '' : html`<a class="notice" href="/settings#whatsapp">${icon('wa')}<span>${t(L, 'test_mode_short')}</span></a>`}
+    <a class="link-card" href="/settings/poster">${icon('qr')}<span>${t(L, 'poster_link')}</span>${icon('next')}</a>
     <a class="link-card" href="/broadcast">${icon('broadcast')}<span>${t(L, 'broadcast_link')}</span>${icon('next')}</a>
   </div>
   </div>`;
 }
 
+// "Not seen" rows: last visit and a WhatsApp nudge typed in the owner's words, sent from their own phone.
+function awayRow(L, gym, { m, last, since }, today) {
+  const text = t(L, 'away_wa', {
+    name: m.name.split(' ')[0], gym: gym.name, n: since,
+  });
+  return html`<li class="member">
+    ${avatar(m, 'sm', 'active')}
+    <div class="grow">
+      <a class="name stretched" href="/members/${m.id}">${m.name}</a>
+      <div class="sub away">${last ? t(L, 'away_line', { n: since }) : t(L, 'away_never')}</div>
+    </div>
+    <span class="row-actions"><a class="btn small wa icon-only" href="https://wa.me/${m.phone}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener" aria-label="${t(L, 'away_wa_label')}: ${m.name}" title="${t(L, 'away_wa_label')}">${icon('wa')}</a></span>
+  </li>`;
+}
+
 function membersPage({
-  L, gym, members, today, state, q, counts, total,
+  L, gym, members, today, state, q, counts, total, away = null, showAway = false,
 }) {
   const tab = (key, label) => html`<a class="tab ${key} ${state === key ? 'on' : ''}" href="/members?state=${key}${q ? `&q=${encodeURIComponent(q)}` : ''}" ${state === key ? raw('aria-current="true"') : ''}>${label} <span>${counts[key]}</span></a>`;
   return html`
@@ -432,10 +477,11 @@ function membersPage({
   <div class="sticky-tools">
   ${searchBox(L, { action: '/members', q, hidden: html`<input type="hidden" name="state" value="${state}">` })}
   <div class="tabs">
-    ${tab('all', t(L, 'tab_all'))}${tab('active', t(L, 'state_active'))}${tab('ending', t(L, 'state_ending'))}${tab('expired', t(L, 'state_expired'))}${tab('paused', t(L, 'state_paused'))}
+    ${tab('all', t(L, 'tab_all'))}${tab('active', t(L, 'state_active'))}${tab('ending', t(L, 'state_ending'))}${tab('expired', t(L, 'state_expired'))}${tab('paused', t(L, 'state_paused'))}${showAway ? tab('away', t(L, 'tab_away')) : ''}
   </div>
   </div>
-  ${members.length ? html`<ul class="list cards">${members.map((m) => memberRow(L, m, today, gym.reminder_days))}</ul>`
+  ${state === 'away' ? html`<p class="muted small">${t(L, 'away_hint')}</p>${away && away.length ? html`<ul class="list cards">${away.map((a) => awayRow(L, gym, a, today))}</ul>` : html`<p class="empty all-good">${t(L, 'away_none')}</p>`}`
+    : members.length ? html`<ul class="list cards">${members.map((m) => memberRow(L, m, today, gym.reminder_days))}</ul>`
     : total ? html`<p class="empty">${t(L, 'members_none_match')}</p>`
       : html`<div class="empty-art"><span class="welcome-mark">${icon('members')}</span><p>${t(L, 'members_empty')}</p><a class="btn" href="/members/new">${t(L, 'members_empty_cta')}</a></div>`}`;
 }
@@ -582,6 +628,16 @@ function memberPage({
       </form>
     </details>`}
     <details class="more">
+      <summary>${icon('gift')}<span>${t(L, 'extend_title')}</span></summary>
+      <p class="muted small">${t(L, 'extend_sub')}</p>
+      <div class="extend-quick">${[3, 7, 15].map((n) => html`<form method="post" action="/members/${m.id}/extend" class="inline" data-confirm="${t(L, 'extend_confirm', { n, name: m.name, date: fmtDate(addDays(m.end_date, n)) })}">${hidden}<input type="hidden" name="days" value="${n}"><button class="btn small ghost">+${n} ${t(L, 'days_word')}</button></form>`)}</div>
+      <form method="post" action="/members/${m.id}/extend" class="form extend-custom">
+        ${hidden}
+        <label>${t(L, 'extend_custom')}<input name="days" type="number" inputmode="numeric" min="1" max="90" required placeholder="10"></label>
+        <button class="btn small">${t(L, 'extend_btn')}</button>
+      </form>
+    </details>
+    <details class="more">
       <summary>${t(L, 'history')}</summary>
       <h3>${t(L, 'payments')}</h3>
       ${payments.length ? html`<ul class="list plain pay-list">${payments.map((x) => html`<li><span>${fmtDate(x.paid_on)}<em>${monthsText(L, x.months)}${x.note ? html` · ${x.note}` : ''}</em></span><b>${inr(x.amount)}</b></li>`)}</ul>`
@@ -663,6 +719,8 @@ function settingsPage({
   <ul class="menu">
     ${billingOn ? html`<li><a href="/billing">${icon('card')}<span>${t(L, 'nav_billing')}</span>${icon('next', 'ic chev')}</a></li>` : ''}
     <li><a href="/broadcast">${icon('broadcast')}<span>${t(L, 'nav_broadcast')}</span>${icon('next', 'ic chev')}</a></li>
+    <li><a href="/settings/poster">${icon('qr')}<span>${t(L, 'poster_title')}</span>${icon('next', 'ic chev')}</a></li>
+    <li><a href="/members/requests">${icon('inbox')}<span>${t(L, 'req_title')}</span>${icon('next', 'ic chev')}</a></li>
     <li><a href="/members/import">${icon('upload')}<span>${t(L, 'import_cta')}</span>${icon('next', 'ic chev')}</a></li>
     <li><a href="/messages">${icon('chat')}<span>${t(L, 'nav_messages')}</span>${icon('next', 'ic chev')}</a></li>
     <li><a href="/members.csv">${icon('download')}<span>${t(L, 'export_csv')}</span>${icon('next', 'ic chev')}</a></li>
@@ -883,6 +941,116 @@ function adminGymPage({
   </div>`;
 }
 
+// ---------- join poster + public join form ----------
+function requestsPage({
+  L, csrf, requests, plans, today,
+}) {
+  return html`
+  <div class="narrow">
+  <a class="back" href="/members">${icon('back')}<span>${t(L, 'members_title')}</span></a>
+  <div class="head-row"><h1 class="page-title">${t(L, 'req_title')} <span class="title-count">${requests.length}</span></h1><a class="btn small ghost" href="/settings/poster">${icon('qr')}<span>${t(L, 'poster_short')}</span></a></div>
+  <p class="muted small">${t(L, 'req_sub')}</p>
+  ${requests.length ? html`<ul class="req-list">${requests.map((r) => {
+    const chosen = plans.find((p) => p.id === r.plan_id) || plans[0];
+    return html`<li class="req-card">
+      <div class="req-top">
+        <span class="avatar sm empty" aria-hidden="true">${r.name.trim().charAt(0).toUpperCase()}</span>
+        <div class="grow"><b class="name">${r.name}</b><div class="sub">${fmtPhone(r.phone)} · ${t(L, 'req_when', { date: shortDate(new Date(Date.parse(r.created_at) + 19800000).toISOString().slice(0, 10), today) })}</div></div>
+        <a class="btn small wa icon-only" href="https://wa.me/${r.phone}" target="_blank" rel="noopener" aria-label="${t(L, 'whatsapp')}: ${r.name}">${icon('wa')}</a>
+      </div>
+      ${r.plan_id && chosen ? html`<p class="small req-wants">${t(L, 'req_wants', { plan: monthsText(L, chosen.months), price: inr(chosen.price) })}</p>` : ''}
+      ${r.note ? html`<p class="small muted">“${r.note}”</p>` : ''}
+      <form method="post" action="/members/requests/${r.id}/approve" class="form req-form">
+        <input type="hidden" name="_csrf" value="${csrf}">
+        <label>${t(L, 'plan')}<select name="plan_id">${plans.map((p) => planOption(L, p, chosen && p.id === chosen.id))}</select></label>
+        <label>${t(L, 'fee_paid')}<input name="fee" type="number" inputmode="numeric" min="0" max="1000000" step="1" placeholder="${t(L, 'fee_hint')}"></label>
+        <input type="hidden" name="join_date" value="${today}">
+        <button class="btn">${t(L, 'req_approve')}</button>
+      </form>
+      <form method="post" action="/members/requests/${r.id}/dismiss" class="inline req-dismiss" data-confirm="${t(L, 'req_dismiss_confirm', { name: r.name })}">
+        <input type="hidden" name="_csrf" value="${csrf}"><button class="link danger small">${t(L, 'req_dismiss')}</button>
+      </form>
+    </li>`;
+  })}</ul>` : html`<div class="empty-art"><span class="welcome-mark">${icon('inbox')}</span><p>${t(L, 'req_none')}</p><a class="btn" href="/settings/poster">${icon('qr')}<span>${t(L, 'poster_link')}</span></a></div>`}
+  </div>`;
+}
+
+function posterPage({
+  L, gym, csrf, url, qr, plans,
+}) {
+  const share = `https://wa.me/?text=${encodeURIComponent(t(L, 'poster_share_text', { gym: gym.name, url }))}`;
+  return html`
+  <div class="mid">
+  <div class="no-print">
+    <a class="back" href="/settings">${icon('back')}<span>${t(L, 'nav_more')}</span></a>
+    <h1 class="page-title">${t(L, 'poster_title')}</h1>
+    <p class="muted">${t(L, 'poster_sub')}</p>
+    <div class="poster-actions">
+      <button type="button" class="btn" data-print>${icon('print')}<span>${t(L, 'poster_print')}</span></button>
+      <a class="btn ghost" href="${share}" target="_blank" rel="noopener">${icon('wa')}<span>${t(L, 'poster_share')}</span></a>
+    </div>
+  </div>
+  <section class="poster" aria-label="${t(L, 'poster_title')}">
+    <p class="poster-kicker">${icon('bolt')}<span>${t(L, 'poster_kicker')}</span></p>
+    <h2 class="poster-gym">${gym.name}</h2>
+    <p class="poster-lead">${t(L, 'poster_lead')}</p>
+    <div class="poster-qr">${raw(qr)}</div>
+    <ol class="poster-steps"><li><b>1</b>${t(L, 'poster_s1')}</li><li><b>2</b>${t(L, 'poster_s2')}</li><li><b>3</b>${t(L, 'poster_s3')}</li></ol>
+    ${plans.length ? html`<ul class="poster-plans">${plans.map((p) => html`<li><span>${monthsText(L, p.months)}</span><b>${inr(p.price)}</b></li>`)}</ul>` : ''}
+    <p class="poster-url">${url}</p>
+  </section>
+  <div class="no-print poster-foot">
+    <p class="muted small">${t(L, 'poster_reset_sub')}</p>
+    <form method="post" action="/settings/poster/new" data-confirm="${t(L, 'poster_reset_confirm')}"><input type="hidden" name="_csrf" value="${csrf}"><button class="link danger small">${t(L, 'poster_reset')}</button></form>
+  </div>
+  </div>`;
+}
+
+function joinPage({
+  L, g, csrf, plans, code, values = {}, error,
+}) {
+  const chosen = String(values.plan_id || '');
+  return html`
+  <div class="narrow join">
+    <p class="kicker">${icon('dumbbell')}<span>${t(L, 'join_kicker')}</span></p>
+    <h1 class="page-title">${t(L, 'join_title', { gym: g.name })}</h1>
+    ${g.city ? html`<p class="muted">${g.city}</p>` : ''}
+    <p class="muted">${t(L, 'join_sub')}</p>
+    ${errBox(error)}
+    <form method="post" action="/join/${code}" class="form">
+      <input type="hidden" name="_csrf" value="${csrf}">
+      <section class="form-card">
+        <label>${t(L, 'full_name')}<input name="name" required maxlength="80" autocomplete="name" autocapitalize="words" value="${values.name}"></label>
+        <label>${t(L, 'whatsapp_no')}<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="98765 43210" value="${values.phone_raw}"></label>
+      </section>
+      ${plans.length ? html`<section class="form-card">
+      <fieldset class="plans">
+        <legend>${t(L, 'join_plan')}</legend>
+        ${plans.map((p) => html`<label class="plan-pick"><input type="radio" name="plan_id" value="${p.id}" ${String(p.id) === chosen ? raw('checked') : ''}>
+          <span><b>${monthsText(L, p.months)}</b><em>${inr(p.price)}</em></span></label>`)}
+      </fieldset>
+      <label>${t(L, 'join_note')}<input name="note" maxlength="200" placeholder="${t(L, 'join_note_hint')}" value="${values.note}"></label>
+      </section>` : ''}
+      <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="btn big wide">${t(L, 'join_btn')}</button>
+      <p class="muted small">${t(L, 'join_privacy', { gym: g.name })}</p>
+    </form>
+  </div>`;
+}
+
+function joinDone({
+  L, g, name, plan,
+}) {
+  return html`
+  <div class="narrow join center-page join-done">
+    <span class="welcome-mark">${icon('checkin')}</span>
+    <h1 class="page-title">${t(L, 'join_done_title', { name: name.split(' ')[0] })}</h1>
+    <p>${t(L, 'join_done_sub', { gym: g.name })}</p>
+    ${plan ? html`<p class="muted">${t(L, 'join_done_plan', { plan: monthsText(L, plan.months), price: inr(plan.price) })}</p>` : ''}
+    ${g.owner_phone ? html`<a class="btn wa" href="https://wa.me/${g.owner_phone}" target="_blank" rel="noopener">${icon('wa')}<span>${t(L, 'join_done_wa', { gym: g.name })}</span></a>` : ''}
+  </div>`;
+}
+
 function errorPage(L, status) {
   return html`<div class="empty card center"><h1>${status === 404 ? t(L, 'not_found') : t(L, 'server_error')}</h1><a class="btn" href="/">${t(L, 'back_home')}</a></div>`;
 }
@@ -890,5 +1058,5 @@ function errorPage(L, status) {
 module.exports = {
   layout, landing, signupPage, loginPage, forgotPage, resetPage, dashboard, membersPage, memberForm, memberPage,
   checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage, billingPage, checkoutPage,
-  importPage, adminGymPage, waRemindLink, adminLoginPage, adminSetupPage,
+  importPage, adminGymPage, waRemindLink, adminLoginPage, adminSetupPage, requestsPage, posterPage, joinPage, joinDone,
 };

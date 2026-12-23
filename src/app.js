@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
+const QRCode = require('qrcode');
 const cookieSession = require('cookie-session');
 const multer = require('multer');
 
@@ -12,8 +13,11 @@ const {
   todayIST, normalizePhone, isDate, planEnd, fmtDate, fmtPhone, html, addDays, addMonths,
 } = require('./util');
 const {
-  memberState, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn,
+  memberState, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn, extendMember,
 } = require('./members');
+const {
+  DUE_BUCKETS, renewalBuckets, awayMembers, defaultBucket,
+} = require('./insights');
 const { savePhoto, photoPath, deletePhoto } = require('./photos');
 const { sendAndLog } = require('./whatsapp');
 const { remindMember } = require('./reminders');
@@ -97,7 +101,7 @@ function createApp({
               : p.startsWith('/settings') || p.startsWith('/broadcast') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
     res.status(status).type('html').send(String(V.layout({
       L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active,
-      bill: req.bill, headExtra, admin: p.startsWith('/admin') ? req.admin : null,
+      bill: req.bill, headExtra, admin: p.startsWith('/admin') ? req.admin : null, bare: p.startsWith('/join/'),
     })));
   }
   const flash = (req, text, type = 'ok') => { req.session.flash = { text, type }; };
@@ -167,6 +171,7 @@ function createApp({
     signup: createLimiter({ max: 5, windowMs: 60 * 60 * 1000 }),
     forgot: createLimiter({ max: 5, windowMs: 60 * 60 * 1000 }),
     broadcast: createLimiter({ max: 10, windowMs: 60 * 60 * 1000 }),
+    join: createLimiter({ max: 10, windowMs: 60 * 60 * 1000 }),
   };
   app.use((req, res, next) => (req.method !== 'POST' || limits.anyPost.hit(req.ip) ? next() : tooMany(req, res)));
 
@@ -377,11 +382,24 @@ function createApp({
       { key: 'setup2', href: '/members/new', done: all.length > 0 },
       { key: 'setup3', href: '/settings#whatsapp', done: Boolean(db.prepare("SELECT 1 FROM messages WHERE gym_id = ? AND kind = 'test'").get(gym.id)) },
     ];
+    const buckets = renewalBuckets(all, tday);
+    const due = DUE_BUCKETS.some((b) => b.key === req.query.due) ? req.query.due : defaultBucket(buckets);
+    const visits = visitInfo(gym.id);
+    const away = awayMembers(all, visits.last, tday, visits.uses);
+    const requests = db.prepare('SELECT COUNT(*) c FROM join_requests WHERE gym_id = ?').get(gym.id).c;
     render(req, res, t(L, 'nav_home'), V.dashboard({
       L, gym, today: tday, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, setup, plans: plansOf(gym.id), csrf: req.session.csrf, total: all.length,
-      dues, waLive: wa.live,
+      dues, waLive: wa.live, buckets, due, away, requests,
     }));
   });
+
+  // Last check-in per member, and whether this gym uses check-in at all (any in the last 30 days).
+  function visitInfo(gymId) {
+    const last = new Map(db.prepare('SELECT member_id, MAX(day) d FROM checkins WHERE gym_id = ? GROUP BY member_id').all(gymId)
+      .map((r) => [r.member_id, r.d]));
+    const uses = Boolean(db.prepare('SELECT 1 FROM checkins WHERE gym_id = ? AND day >= ? LIMIT 1').get(gymId, addDays(today(), -30)));
+    return { last, uses };
+  }
 
   const filterByQuery = (members, q) => {
     if (!q) return members;
@@ -393,10 +411,18 @@ function createApp({
   app.get('/members', auth, (req, res) => {
     const { gym, L } = req;
     const tday = today();
-    const state = ['all', 'active', 'ending', 'expired', 'paused'].includes(req.query.state) ? req.query.state : 'all';
+    const visits = visitInfo(gym.id);
+    const states = ['all', 'active', 'ending', 'expired', 'paused', ...(visits.uses ? ['away'] : [])];
+    const state = states.includes(req.query.state) ? req.query.state : 'all';
     const q = String(req.query.q || '').trim().slice(0, 60);
     const everyone = db.prepare('SELECT * FROM members WHERE gym_id = ? ORDER BY name COLLATE NOCASE').all(gym.id);
     const found = filterByQuery(everyone, q);
+    const away = awayMembers(found, visits.last, tday, visits.uses);
+    if (state === 'away') {
+      return render(req, res, t(L, 'members_title'), V.membersPage({
+        L, gym, members: [], away, today: tday, state, q, counts: { all: found.length, away: away.length }, total: everyone.length, showAway: true,
+      }));
+    }
     const counts = {
       all: found.length, active: 0, ending: 0, expired: 0, paused: 0,
     };
@@ -409,8 +435,9 @@ function createApp({
     const members = withState
       .filter(([, st]) => state === 'all' || st === state || (state === 'active' && st === 'ending'))
       .map(([m]) => m);
-    render(req, res, t(L, 'members_title'), V.membersPage({
-      L, gym, members, today: tday, state, q, counts, total: everyone.length,
+    counts.away = away ? away.length : 0;
+    return render(req, res, t(L, 'members_title'), V.membersPage({
+      L, gym, members, today: tday, state, q, counts, total: everyone.length, showAway: visits.uses,
     }));
   });
 
@@ -511,6 +538,54 @@ function createApp({
     return render(req, res, t(L, 'import_title'), V.importPage({
       L, csrf: req.session.csrf, plans, result: { added, errors }, text: errors.length ? errors.map((e) => e.text).filter(Boolean).join('\n') : '',
     }));
+  });
+
+  // ---------- join requests (people who filled the form on the gym's QR poster) ----------
+  app.get('/members/requests', auth, (req, res) => {
+    const requests = db.prepare('SELECT * FROM join_requests WHERE gym_id = ? ORDER BY id DESC LIMIT 300').all(req.gym.id);
+    render(req, res, t(req.L, 'req_title'), V.requestsPage({
+      L: req.L, csrf: req.session.csrf, requests, plans: plansOf(req.gym.id), today: today(),
+    }));
+  });
+
+  const requestOr404 = (req, res) => {
+    const r = db.prepare('SELECT * FROM join_requests WHERE id = ? AND gym_id = ?').get(Number(req.params.id), req.gym.id);
+    if (!r) render(req, res, '', V.errorPage(req.L, 404), 404);
+    return r;
+  };
+
+  app.post('/members/requests/:id/approve', auth, (req, res) => {
+    const r = requestOr404(req, res);
+    if (!r) return;
+    const { gym } = req;
+    const plan = plansOf(gym.id).find((p) => String(p.id) === String(req.body.plan_id));
+    const joinDate = isDate(req.body.join_date) ? req.body.join_date : today();
+    if (!plan) {
+      flash(req, 'Pick a plan first.', 'error');
+      return res.redirect('/members/requests');
+    }
+    if (db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ?').get(gym.id, r.phone)) {
+      db.prepare('DELETE FROM join_requests WHERE id = ?').run(r.id);
+      flash(req, `${r.name} is already in your members list, so the request was removed.`, 'error');
+      return res.redirect('/members/requests');
+    }
+    const fee = req.body.fee === '' || req.body.fee === undefined ? plan.price : Math.min(1000000, Math.max(0, Math.round(Number(req.body.fee) || 0)));
+    // createMember runs its own transaction; the request is removed once the member is saved.
+    const id = createMember(db, gym.id, {
+      name: r.name, phone: r.phone, join_date: joinDate, plan_id: plan.id, plan_months: plan.months, fee,
+      end_date: planEnd(joinDate, plan.months), notes: r.note ? `Joined from poster. ${r.note}` : 'Joined from poster',
+    });
+    db.prepare('DELETE FROM join_requests WHERE id = ?').run(r.id);
+    flash(req, `${r.name} added. Take their photo when they come in.`);
+    return res.redirect(`/members/${id}`);
+  });
+
+  app.post('/members/requests/:id/dismiss', auth, (req, res) => {
+    const r = requestOr404(req, res);
+    if (!r) return;
+    db.prepare('DELETE FROM join_requests WHERE id = ?').run(r.id);
+    flash(req, `${r.name}'s request was removed.`);
+    return res.redirect('/members/requests');
   });
 
   app.get('/members/:id', auth, (req, res) => {
@@ -619,6 +694,16 @@ function createApp({
     flash(req, r.status === 'failed' ? `WhatsApp: ${r.error}`
       : r.status === 'sent' ? hiEn(req, '', 'Reminder sent.')
         : hiEn(req, '', 'Test mode: the reminder was saved on the Messages page.'), r.status === 'failed' ? 'error' : 'ok');
+    res.redirect(`/members/${m.id}`);
+  });
+
+  app.post('/members/:id/extend', auth, (req, res) => {
+    const m = memberOr404(req, res);
+    if (!m) return;
+    const days = Math.round(Number(req.body.days));
+    const end = extendMember(db, m, days);
+    if (!end) flash(req, 'Add between 1 and 90 days.', 'error');
+    else flash(req, `${days} free day${days === 1 ? '' : 's'} added. Valid till ${fmtDate(end)}.`);
     res.redirect(`/members/${m.id}`);
   });
 
@@ -817,6 +902,76 @@ function createApp({
   });
 
   // ---------- billing ----------
+  // ---------- join poster (QR) ----------
+  const joinCode = (gymId, fresh = false) => {
+    const row = db.prepare('SELECT code FROM join_links WHERE gym_id = ?').get(gymId);
+    if (row && !fresh) return row.code;
+    const code = crypto.randomBytes(6).toString('base64url').replace(/[-_]/g, 'x');
+    db.prepare('INSERT INTO join_links (gym_id, code) VALUES (?, ?) ON CONFLICT(gym_id) DO UPDATE SET code = excluded.code, created_at = datetime(\'now\')')
+      .run(gymId, code);
+    return code;
+  };
+  const baseUrl = (req) => (appUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+
+  app.get('/settings/poster', auth, async (req, res) => {
+    const url = `${baseUrl(req)}/join/${joinCode(req.gym.id)}`;
+    const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#121316', light: '#ffffff' } });
+    render(req, res, t(req.L, 'poster_title'), V.posterPage({
+      L: req.L, gym: req.gym, csrf: req.session.csrf, url, qr, plans: plansOf(req.gym.id),
+    }));
+  });
+
+  app.post('/settings/poster/new', auth, (req, res) => {
+    joinCode(req.gym.id, true);
+    flash(req, 'New link made. Old posters no longer work, so print this one.');
+    res.redirect('/settings/poster');
+  });
+
+  const gymByCode = (code) => {
+    const link = db.prepare('SELECT gym_id FROM join_links WHERE code = ?').get(String(code || '').slice(0, 20));
+    return link ? db.prepare('SELECT * FROM gyms WHERE id = ?').get(link.gym_id) : null;
+  };
+
+  app.get('/join/:code', (req, res) => {
+    const g = gymByCode(req.params.code);
+    if (!g) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    return render(req, res, g.name, V.joinPage({
+      L: req.L, g, csrf: req.session.csrf, plans: plansOf(g.id), code: req.params.code,
+    }));
+  });
+
+  app.post('/join/:code', limit(limits.join, tooMany), (req, res) => {
+    const g = gymByCode(req.params.code);
+    if (!g) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    const b = req.body || {};
+    const plans = plansOf(g.id);
+    const name = String(b.name || '').trim().slice(0, 80);
+    const phone = normalizePhone(b.phone);
+    const plan = plans.find((p) => String(p.id) === String(b.plan_id)) || null;
+    const values = { name, phone_raw: b.phone, plan_id: b.plan_id, note: b.note };
+    let error = null;
+    if (!name) error = t(req.L, 'err_required', { field: t(req.L, 'full_name') });
+    else if (!phone) error = t(req.L, 'err_phone');
+    if (error) {
+      return render(req, res, g.name, V.joinPage({
+        L: req.L, g, csrf: req.session.csrf, plans, code: req.params.code, values, error,
+      }), 400);
+    }
+    // Bots fill the hidden field; they get the same thank-you page and nothing is saved.
+    if (!b.website) {
+      const pending = db.prepare('SELECT COUNT(*) c FROM join_requests WHERE gym_id = ?').get(g.id).c;
+      const isMember = db.prepare('SELECT 1 FROM members WHERE gym_id = ? AND phone = ?').get(g.id, phone);
+      if (!isMember && pending < 300) {
+        db.prepare(`INSERT INTO join_requests (gym_id, name, phone, plan_id, note) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(gym_id, phone) DO UPDATE SET name = excluded.name, plan_id = excluded.plan_id, note = excluded.note`)
+          .run(g.id, name, phone, plan ? plan.id : null, String(b.note || '').trim().slice(0, 200) || null);
+        logger.log(`[join] gym ${g.id}: new request`);
+      }
+    }
+    // Same page whether or not the number was already a member, so the form doesn't reveal who trains here.
+    return render(req, res, g.name, V.joinDone({ L: req.L, g, name, plan }));
+  });
+
   app.get('/billing', auth, (req, res) => {
     render(req, res, t(req.L, 'bill_title'), V.billingPage({
       L: req.L, csrf: req.session.csrf, bill: req.bill, gym: req.gym, price: billingCfg.price, enabled: billingCfg.enabled,
