@@ -89,7 +89,7 @@ function createApp({
             : p.startsWith('/billing') ? 'billing'
               : p.startsWith('/settings') || p.startsWith('/broadcast') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
     res.status(status).type('html').send(String(V.layout({
-      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active, fab: p === '/members',
+      L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active,
       bill: req.bill, headExtra,
     })));
   }
@@ -204,7 +204,7 @@ function createApp({
     }
   });
 
-  app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing(req.L, { price: billingCfg.price, trialDays: billingCfg.trialDays }))));
+  app.get('/', (req, res) => (req.gym ? res.redirect('/dashboard') : render(req, res, '', V.landing(req.L, { price: billingCfg.price, trialDays: billingCfg.trialDays, showSlots: req.query.slots === '1' }))));
 
   app.get('/lang/:l', (req, res) => res.redirect('/')); // old language switch links
 
