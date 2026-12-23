@@ -95,7 +95,7 @@ const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidde
 const icon = (name, cls = 'ic') => raw(`<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`);
 
 function layout({
-  L, title, gym, csrf, flash, body, waLive, description, active = '', bill = null, headExtra = '',
+  L, title, gym, csrf, flash, body, waLive, description, active = '', bill = null, headExtra = '', admin = null,
 }) {
   const tab = (href, key, ic, name) => html`<a href="${href}" class="tab-link ${active === name ? 'on' : ''}" ${active === name ? raw('aria-current="page"') : ''}>${icon(ic)}<span>${t(L, key)}</span></a>`;
   const trial = bill && (bill.state === 'trial' || bill.state === 'grace') && active !== 'billing';
@@ -119,8 +119,10 @@ ${headExtra}
 <body class="${gym ? 'app' : 'site'}">
 ${raw(ICONS)}
 <header class="top">
-  <a class="brand" href="${gym ? '/dashboard' : '/'}">${gym ? '' : html`<span class="brand-mark">${icon('dumbbell')}</span>`}<span class="brand-name">${gym ? gym.name : brandName()}</span></a>
-  ${gym ? '' : html`<nav class="top-nav"><a class="top-link" href="/login">${t(L, 'cta_login')}</a><a class="btn small top-cta" href="/signup">${t(L, 'cta_signup_short')}</a></nav>`}
+  ${admin ? html`<a class="brand" href="/admin"><span class="brand-mark">${icon('dumbbell')}</span><span class="brand-name">${brandName()} Admin</span></a>
+  <nav class="top-nav"><form method="post" action="/admin/logout" class="inline"><input type="hidden" name="_csrf" value="${csrf}"><button class="top-link link">${t(L, 'logout')}</button></form></nav>`
+    : html`<a class="brand" href="${gym ? '/dashboard' : '/'}">${gym ? '' : html`<span class="brand-mark">${icon('dumbbell')}</span>`}<span class="brand-name">${gym ? gym.name : brandName()}</span></a>
+  ${gym ? '' : html`<nav class="top-nav"><a class="top-link" href="/login">${t(L, 'cta_login')}</a><a class="btn small top-cta" href="/signup">${t(L, 'cta_signup_short')}</a></nav>`}`}
 </header>
 ${trial ? html`<a class="trial-bar ${bill.state}" href="/billing">${icon('bolt')}<span>${bill.state === 'trial' ? t(L, 'bill_banner_trial', { n: bill.daysLeft }) : t(L, 'bill_banner_grace')} <u>${t(L, 'bill_banner_cta')}</u></span></a>` : ''}
 <main>
@@ -812,6 +814,37 @@ Aman, 9988776655</pre>
   </div>`;
 }
 
+function adminLoginPage({ csrf, email = '', error }) {
+  return authShell('en', html`
+  <h1>Admin login</h1>
+  ${errBox(error)}
+  <form method="post" action="/admin/login" class="form">
+    <input type="hidden" name="_csrf" value="${csrf}">
+    <label>Email<input name="email" type="email" required autocomplete="username" value="${email}"></label>
+    <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+    <button class="btn big">Log in</button>
+  </form>
+  <p class="muted small">No password yet, or forgot it? On the server run <code>npm run admin -- your@email</code> and open the link it prints.</p>`);
+}
+
+function adminSetupPage({
+  csrf, token, email, bad, error,
+}) {
+  if (bad) {
+    return authShell('en', html`<h1>Link expired</h1><p class="muted">This admin link has expired or was already used. Run <code>npm run admin -- your@email</code> on the server for a new one.</p>`);
+  }
+  return authShell('en', html`
+  <h1>Set admin password</h1>
+  <p class="muted">For ${email}</p>
+  ${errBox(error)}
+  <form method="post" action="/admin/setup/${token}" class="form">
+    <input type="hidden" name="_csrf" value="${csrf}">
+    <input type="email" name="username" value="${email}" autocomplete="username" hidden>
+    <label>New password<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+    <button class="btn big">Save password</button>
+  </form>`);
+}
+
 function adminGymPage({
   g, members, events, csrf, bill, price,
 }) {
@@ -857,5 +890,5 @@ function errorPage(L, status) {
 module.exports = {
   layout, landing, signupPage, loginPage, forgotPage, resetPage, dashboard, membersPage, memberForm, memberPage,
   checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage, billingPage, checkoutPage,
-  importPage, adminGymPage, waRemindLink,
+  importPage, adminGymPage, waRemindLink, adminLoginPage, adminSetupPage,
 };

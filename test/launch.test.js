@@ -11,6 +11,7 @@ const { createApp } = require('../src/app');
 const { createWhatsApp } = require('../src/whatsapp');
 const { backupDb } = require('../src/backups');
 const M = require('../src/members');
+const { adminSetupToken } = require('../src/admins');
 
 const quiet = { log() {}, error() {} };
 
@@ -117,20 +118,44 @@ test('CSV export, English only, security headers, legal and error pages', async 
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal((await c.go('/privacy')).status, 200);
   assert.equal((await c.go('/nope')).status, 404);
-  assert.equal((await c.go('/admin')).status, 404, 'admin hidden from normal owners');
+  assert.equal((await c.go('/admin')).headers.get('location'), '/admin/login', 'gym owners are not admins');
   assert.equal((await c.go('/healthz')).status, 200);
 });
 
-test('admin page lists gyms for ADMIN_EMAILS only', async (t) => {
-  const { client, signup } = start(t, { adminEmails: ['boss@example.com'] });
+test('admin: made on the server, logs in without a gym, and gym owners cannot get in', async (t) => {
+  const { db, client, signup } = start(t);
   const owner = client();
   await signup(owner, 'other@example.com');
+
+  const token = adminSetupToken(db, 'Boss@Example.com');
   const boss = client();
-  await signup(boss, 'boss@example.com');
-  const res = await boss.go('/admin');
+  assert.equal((await boss.go('/admin')).headers.get('location'), '/admin/login');
+  assert.equal((await boss.go('/admin/setup/bad')).status, 400);
+  let res = await boss.post(`/admin/setup/${token}`, { _csrf: await boss.csrf(`/admin/setup/${token}`), password: 'short' });
+  assert.equal(res.status, 400);
+  res = await boss.post(`/admin/setup/${token}`, { _csrf: await boss.csrf(`/admin/setup/${token}`), password: 'a-long-admin-pass' });
+  assert.equal(res.headers.get('location'), '/admin/login');
+  assert.equal((await boss.go(`/admin/setup/${token}`)).status, 400, 'the link works once');
+
+  res = await boss.post('/admin/login', { _csrf: await boss.csrf('/admin/login'), email: 'boss@example.com', password: 'wrong-password' });
+  assert.equal(res.status, 401);
+  res = await boss.post('/admin/login', { _csrf: await boss.csrf('/admin/login'), email: 'boss@example.com', password: 'a-long-admin-pass' });
+  assert.equal(res.headers.get('location'), '/admin');
+  res = await boss.go('/admin');
   assert.equal(res.status, 200);
   assert.match(await res.text(), /other@example\.com/);
-  assert.equal((await owner.go('/admin')).status, 404);
+  assert.equal((await boss.go('/dashboard')).headers.get('location'), '/login', 'an admin has no gym');
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM gyms').get().c, 1, 'no gym was made for the admin');
+
+  // The admin email can't be used to open a gym, and gym owners get the admin login page.
+  res = await signup(client(), 'boss@example.com');
+  assert.equal(res.status, 400);
+  assert.equal((await owner.go('/admin')).headers.get('location'), '/admin/login');
+  const ownerLogin = await owner.post('/admin/login', { _csrf: await owner.csrf('/admin/login'), email: 'other@example.com', password: 'secret123' });
+  assert.equal(ownerLogin.status, 401, 'a gym password is not an admin password');
+
+  res = await boss.post('/admin/logout', { _csrf: await boss.csrf('/admin') });
+  assert.equal((await boss.go('/admin')).headers.get('location'), '/admin/login');
 });
 
 test('changing the password keeps this device and logs out the others', async (t) => {
@@ -159,7 +184,7 @@ test('an existing first-release database is upgraded in place', () => {
   const g = db.prepare('SELECT * FROM gyms').get();
   assert.equal(g.session_version, 1);
   assert.equal(g.lang, 'en');
-  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '2');
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3');
   openDb(file).close(); // running again changes nothing
 
   const b1 = backupDb(db, dir, '2026-12-20');

@@ -10,6 +10,7 @@ const { createApp } = require('../src/app');
 const { createWhatsApp } = require('../src/whatsapp');
 const { parseImport, parseDate } = require('../src/importer');
 const B = require('../src/billing');
+const { adminSetupToken } = require('../src/admins');
 
 const quiet = { log() {}, error() {} };
 
@@ -99,22 +100,24 @@ test('import adds members once, records no payment, and the dashboard shows mone
   assert.equal(res.status, 404);
 });
 
-test('admin gym page: only for ADMIN_EMAILS, shows the gym and its members, records a UPI payment', async (t) => {
+test('admin gym page: only for admins, shows the gym and its members, records a UPI payment', async (t) => {
   const cfg = B.billingConfig({ CASHFREE_APP_ID: 'app', CASHFREE_SECRET: 'secret' });
-  const { db, client } = start(t, { adminEmails: ['boss@x.in'], billingCfg: cfg, cashfree: { createSubscription() {}, getSubscription() {}, cancelSubscription() {} } });
+  const { db, client } = start(t, { billingCfg: cfg, cashfree: { createSubscription() {}, getSubscription() {}, cancelSubscription() {} } });
   const owner = client();
   await owner.signup('r@x.in');
   db.prepare("UPDATE gyms SET address = 'Hazratganj, Lucknow'").run();
   await owner.post('/members/import', { _csrf: await owner.csrf('/members/import'), rows: 'Rahul, 9876543210, 22/01/2027' });
   const gymId = db.prepare("SELECT id FROM gyms WHERE email = 'r@x.in'").get().id;
 
-  assert.equal((await owner.go(`/admin/gyms/${gymId}`)).status, 404, 'not an admin');
+  assert.equal((await owner.go(`/admin/gyms/${gymId}`)).headers.get('location'), '/admin/login', 'not an admin');
   const t0 = await owner.csrf('/settings');
-  assert.equal((await owner.post(`/admin/gyms/${gymId}/payment`, { _csrf: t0, months: 12, amount: 0 })).status, 404);
+  assert.equal((await owner.post(`/admin/gyms/${gymId}/payment`, { _csrf: t0, months: 12, amount: 0 })).headers.get('location'), '/admin/login');
   assert.equal(db.prepare('SELECT paid_until p FROM gyms WHERE id = ?').get(gymId).p, null);
 
   const boss = client();
-  await boss.signup('boss@x.in', 'HQ');
+  const token = adminSetupToken(db, 'boss@x.in');
+  await boss.post(`/admin/setup/${token}`, { _csrf: await boss.csrf(`/admin/setup/${token}`), password: 'a-long-admin-pass' });
+  await boss.post('/admin/login', { _csrf: await boss.csrf('/admin/login'), email: 'boss@x.in', password: 'a-long-admin-pass' });
   let page = await (await boss.go('/admin')).text();
   assert.match(page, /Hazratganj, Lucknow/);
   page = await (await boss.go(`/admin/gyms/${gymId}`)).text();

@@ -10,6 +10,7 @@ const { openDb } = require('../src/db');
 const { createApp } = require('../src/app');
 const { createWhatsApp } = require('../src/whatsapp');
 const B = require('../src/billing');
+const { adminSetupToken } = require('../src/admins');
 
 const quiet = { log() {}, error() {} };
 const cfg = B.billingConfig({
@@ -58,7 +59,7 @@ test('full flow: trial gym subscribes, Cashfree confirms, charges extend access,
   };
   const app = createApp({
     db, wa: createWhatsApp({}, { logger: quiet }), mailer: { live: false, send: async () => ({}) }, dataDir, sessionSecret: 's'.repeat(40),
-    today: () => today, logger: quiet, appUrl: 'https://gym.example', billingCfg: cfg, cashfree, adminEmails: ['ravi@x.in'],
+    today: () => today, logger: quiet, appUrl: 'https://gym.example', billingCfg: cfg, cashfree,
   });
   const server = app.listen(0);
   t.after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
@@ -115,6 +116,9 @@ test('full flow: trial gym subscribes, Cashfree confirms, charges extend access,
   assert.equal(gymRow().paid_until, '2027-02-03');
 
   // Admin sees revenue.
+  const adminToken = adminSetupToken(db, 'boss@x.in');
+  await post(`/admin/setup/${adminToken}`, { _csrf: await csrfOf(`/admin/setup/${adminToken}`), password: 'a-long-admin-pass' });
+  await post('/admin/login', { _csrf: await csrfOf('/admin/login'), email: 'boss@x.in', password: 'a-long-admin-pass' });
   assert.match(await (await go('/admin')).text(), /₹699/);
 
   // A failed payment: access continues through the grace days, then only billing is open.

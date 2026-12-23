@@ -11,6 +11,8 @@
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --watch --disable-warning=ExperimentalWarning src/server.js",
     "reminders": "node --disable-warning=ExperimentalWarning scripts/run-reminders.js",
+    "admin": "node --disable-warning=ExperimentalWarning scripts/admin-link.js",
+    "wipe-gyms": "node --disable-warning=ExperimentalWarning scripts/wipe-gyms.js",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
   },
   "license": "UNLICENSED",

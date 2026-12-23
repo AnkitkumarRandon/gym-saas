@@ -18,6 +18,7 @@ const { savePhoto, photoPath, deletePhoto } = require('./photos');
 const { sendAndLog } = require('./whatsapp');
 const { remindMember } = require('./reminders');
 const { parseImport } = require('./importer');
+const { findAdminSetup } = require('./admins');
 const {
   createLimiter, limit, requestLogger, securityHeaders,
 } = require('./security');
@@ -40,12 +41,11 @@ const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAA
  * @param {string} deps.dataDir  where photos are stored
  * @param {string} deps.sessionSecret
  * @param {string} [deps.appUrl] public address, used in password-reset emails
- * @param {string[]} [deps.adminEmails] owner accounts that may open /admin
  * @param {() => string} [deps.today] injectable clock for tests
  */
 function createApp({
   db, wa, mailer, dataDir, sessionSecret, cookieSecure = false, trustProxy = false, today = todayIST,
-  appUrl = '', adminEmails = [], logger = console, billingCfg = billing.billingConfig({}), cashfree = null,
+  appUrl = '', logger = console, billingCfg = billing.billingConfig({}), cashfree = null,
   broadcastMonthly = 300,
 }) {
   const cf = cashfree || (billingCfg.enabled ? billing.createCashfree(billingCfg) : null);
@@ -75,6 +75,13 @@ function createApp({
       if (g && g.session_version === req.session.sv) req.gym = g;
       else req.session.gymId = null;
     }
+    // Platform admin (separate login, no gym). Changing the admin password logs out other devices.
+    req.admin = null;
+    if (req.session.adminId) {
+      const a = db.prepare('SELECT * FROM admins WHERE id = ?').get(req.session.adminId);
+      if (a && a.password_hash && a.session_version === req.session.asv) req.admin = a;
+      else req.session.adminId = null;
+    }
     next();
   });
   app.use(requestLogger({ logger }));
@@ -90,7 +97,7 @@ function createApp({
               : p.startsWith('/settings') || p.startsWith('/broadcast') || p.startsWith('/messages') || p.startsWith('/admin') ? 'more' : '';
     res.status(status).type('html').send(String(V.layout({
       L: req.L, title, gym: req.gym, csrf: req.session.csrf, flash, body, waLive: wa.live, active,
-      bill: req.bill, headExtra,
+      bill: req.bill, headExtra, admin: p.startsWith('/admin') ? req.admin : null,
     })));
   }
   const flash = (req, text, type = 'ok') => { req.session.flash = { text, type }; };
@@ -136,7 +143,7 @@ function createApp({
   app.use((req, res, next) => {
     req.bill = req.gym ? billing.accessFor(req.gym, billingCfg, today()) : null;
     if (!req.gym || req.bill.access) return next();
-    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/healthz', '/photos/'];
+    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/healthz', '/photos/', '/admin'];
     if (open.some((pfx) => req.path === pfx || req.path.startsWith(`${pfx}/`) || (pfx.endsWith('/') && req.path.startsWith(pfx)))) return next();
     return res.redirect('/billing');
   });
@@ -234,6 +241,7 @@ function createApp({
     else if (!EMAIL_RE.test(values.email)) error = t(L, 'err_email');
     else if (pw.length < 8 || pw.length > 200) error = t(L, 'err_password');
     else if (db.prepare('SELECT 1 FROM gyms WHERE email = ?').get(values.email)) error = t(L, 'err_email_taken');
+    else if (db.prepare('SELECT 1 FROM admins WHERE email = ?').get(values.email)) error = t(L, 'err_admin_email');
     if (error) return render(req, res, t(L, 'signup_title'), V.signupPage({ L, csrf: req.session.csrf, values, error }), 400);
 
     const hash = await hashPassword(pw);
@@ -730,7 +738,7 @@ function createApp({
   app.get('/settings', auth, (req, res) => {
     req.session.plansSeen = true;
     render(req, res, t(req.L, 'settings_title'), V.settingsPage({
-      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, isAdmin: adminEmails.includes(req.gym.email), billingOn: billingCfg.enabled,
+      L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, isAdmin: Boolean(req.admin), billingOn: billingCfg.enabled,
     }));
   });
 
@@ -858,9 +866,59 @@ function createApp({
     return res.redirect('/billing');
   });
 
-  // ---------- admin (owner accounts listed in ADMIN_EMAILS) ----------
-  app.get('/admin', auth, (req, res) => {
-    if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
+  // ---------- admin (platform admins only: made on the server with `npm run admin -- email`) ----------
+  const adminAuth = (req, res, next) => (req.admin ? next() : res.redirect('/admin/login'));
+
+  app.get('/admin/login', (req, res) => (req.admin ? res.redirect('/admin')
+    : render(req, res, 'Admin', V.adminLoginPage({ csrf: req.session.csrf }))));
+  app.post('/admin/login', limit(limits.login, tooMany), async (req, res) => {
+    const email = String(req.body.email || '').trim().toLowerCase().slice(0, 120);
+    const pwIn = String(req.body.password || '').slice(0, 200);
+    const a = db.prepare('SELECT * FROM admins WHERE email = ?').get(email);
+    const { ok } = await verifyPassword(pwIn, a && a.password_hash ? a.password_hash : DUMMY_HASH);
+    if (!a || !a.password_hash || !ok) {
+      return render(req, res, 'Admin', V.adminLoginPage({ csrf: req.session.csrf, email, error: 'Wrong email or password.' }), 401);
+    }
+    limits.login.reset(req.ip);
+    req.session.adminId = a.id;
+    req.session.asv = a.session_version;
+    req.session.csrf = crypto.randomBytes(18).toString('hex');
+    db.prepare("UPDATE admins SET last_login_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(a.id);
+    logger.log(`[admin] login ${a.email}`);
+    return res.redirect('/admin');
+  });
+  app.post('/admin/logout', (req, res) => {
+    req.session.adminId = null;
+    req.session.asv = null;
+    res.redirect('/admin/login');
+  });
+  app.get('/admin/setup/:token', (req, res) => {
+    const a = findAdminSetup(db, req.params.token);
+    render(req, res, 'Admin', V.adminSetupPage({
+      csrf: req.session.csrf, token: req.params.token, email: a && a.email, bad: !a,
+    }), a ? 200 : 400);
+  });
+  app.post('/admin/setup/:token', limit(limits.forgot, tooMany), async (req, res) => {
+    const a = findAdminSetup(db, req.params.token);
+    if (!a) return render(req, res, 'Admin', V.adminSetupPage({ csrf: req.session.csrf, bad: true }), 400);
+    const pw = String(req.body.password || '');
+    if (pw.length < 10 || pw.length > 200) {
+      return render(req, res, 'Admin', V.adminSetupPage({
+        csrf: req.session.csrf, token: req.params.token, email: a.email, error: 'Use at least 10 characters.',
+      }), 400);
+    }
+    const hash = await hashPassword(pw);
+    tx(db, () => {
+      db.prepare('UPDATE admins SET password_hash = ?, session_version = session_version + 1 WHERE id = ?').run(hash, a.id);
+      db.prepare('DELETE FROM admin_setup WHERE admin_id = ?').run(a.id);
+    });
+    req.session.adminId = null;
+    flash(req, 'Password set. Log in with it now.');
+    logger.log(`[admin] password set for ${a.email}`);
+    return res.redirect('/admin/login');
+  });
+
+  app.get('/admin', adminAuth, (req, res) => {
     const tday = today();
     const gyms = db.prepare(`SELECT g.*, (SELECT COUNT(*) FROM members m WHERE m.gym_id = g.id) AS members
       FROM gyms g ORDER BY g.id DESC LIMIT 500`).all().map((g) => ({
@@ -879,8 +937,7 @@ function createApp({
   });
 
   // One gym and its members (read-only), plus a way to record a payment the owner made by UPI or cash.
-  app.get('/admin/gyms/:id', auth, (req, res) => {
-    if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
+  app.get('/admin/gyms/:id', adminAuth, (req, res) => {
     const g = db.prepare('SELECT * FROM gyms WHERE id = ?').get(Number(req.params.id));
     if (!g) return render(req, res, '', V.errorPage(req.L, 404), 404);
     const tday = today();
@@ -892,8 +949,7 @@ function createApp({
     }));
   });
 
-  app.post('/admin/gyms/:id/payment', auth, (req, res) => {
-    if (!adminEmails.includes(req.gym.email)) return render(req, res, '', V.errorPage(req.L, 404), 404);
+  app.post('/admin/gyms/:id/payment', adminAuth, (req, res) => {
     const g = db.prepare('SELECT * FROM gyms WHERE id = ?').get(Number(req.params.id));
     if (!g) return render(req, res, '', V.errorPage(req.L, 404), 404);
     const months = Math.round(Number(req.body.months));
@@ -912,7 +968,7 @@ function createApp({
       db.prepare('INSERT INTO billing_events (gym_id, type, status, amount, payment_id) VALUES (?, ?, ?, ?, ?)')
         .run(g.id, 'MANUAL_PAYMENT', String(req.body.note || '').trim().slice(0, 80) || 'manual', amount, null);
     });
-    logger.log(`[admin] ${req.gym.email} recorded ${amount} for gym ${g.id}: paid until ${until}`);
+    logger.log(`[admin] ${req.admin.email} recorded ${amount} for gym ${g.id}: paid until ${until}`);
     flash(req, `Recorded. ${g.name} is paid until ${fmtDate(until)}.`);
     return res.redirect(`/admin/gyms/${g.id}`);
   });
