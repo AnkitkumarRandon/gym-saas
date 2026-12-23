@@ -86,6 +86,15 @@ function renewMember(db, member, today, {
   return newEnd;
 }
 
+/** Add free days to a membership (a gift, or days the gym was closed). Returns the new end date. */
+function extendMember(db, member, days) {
+  const n = Math.round(Number(days));
+  if (!(n >= 1 && n <= 90)) return null;
+  const newEnd = addDays(member.end_date, n);
+  db.prepare('UPDATE members SET end_date = ? WHERE id = ?').run(newEnd, member.id);
+  return newEnd;
+}
+
 /** Mark attendance for today. Returns 'ok', 'already', 'expired' or 'paused'. */
 function checkIn(db, member, today) {
   const state = memberState(member, today);
@@ -96,5 +105,5 @@ function checkIn(db, member, today) {
 }
 
 module.exports = {
-  memberState, daysLeft, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn,
+  memberState, daysLeft, createMember, getMember, pauseMember, resumeMember, renewMember, checkIn, extendMember,
 };

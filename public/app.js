@@ -1,5 +1,8 @@
 'use strict';
 // Small page helpers. No inline scripts are allowed (Content-Security-Policy), so behaviour lives here.
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-print]')) window.print();
+});
 document.addEventListener('submit', (e) => {
   const form = e.target.closest('form[data-confirm]');
   if (form && !window.confirm(form.dataset.confirm)) e.preventDefault();

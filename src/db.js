@@ -94,6 +94,25 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_gym ON messages(gym_id, id);
 
+-- Join poster: each gym's public sign-up link (/join/<code>). A new code turns the old poster off.
+CREATE TABLE IF NOT EXISTS join_links (
+  gym_id INTEGER PRIMARY KEY REFERENCES gyms(id) ON DELETE CASCADE,
+  code TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- People who filled the join form. They become members only when the owner approves them.
+CREATE TABLE IF NOT EXISTS join_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  gym_id INTEGER NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  plan_id INTEGER REFERENCES plans(id) ON DELETE SET NULL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  UNIQUE (gym_id, phone)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT

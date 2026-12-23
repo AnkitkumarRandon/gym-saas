@@ -215,7 +215,7 @@ test('member form offers Take photo and Upload photo, and the camera is allowed 
   assert.match(dash, /class="btn side-add"/);
 });
 
-test('simple screens: welcome when empty, Needs attention with one-tap renew, image spots on the home page', async (t) => {
+test('simple screens: welcome when empty, Renewals with one-tap renew, image spots on the home page', async (t) => {
   const { db, client, signup } = start(t);
   const c = client();
   await signup(c);
@@ -229,7 +229,7 @@ test('simple screens: welcome when empty, Needs attention with one-tap renew, im
     name: 'Late Larry', phone: '919800000001', join_date: '2026-10-01', plan_id: monthly.id, plan_months: 1, fee: monthly.price,
   });
   dash = await (await c.go('/dashboard')).text();
-  assert.match(dash, /Needs attention/);
+  assert.match(dash, /Renewals/);
   assert.match(dash, new RegExp(`action="/members/${id}/renew"`), 'renew button sits next to the expired member');
   const token = dash.match(/name="_csrf" value="([a-f0-9]+)"/)[1];
   const res = await c.post(`/members/${id}/renew`, { _csrf: token, plan_id: String(monthly.id) });
