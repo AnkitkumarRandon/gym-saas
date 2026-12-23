@@ -129,6 +129,20 @@ const en = {
   import_btn: 'Import members', import_done: '{n} members added. {s} rows skipped.', import_row: 'Row {n}',
   import_note: 'Members already in your list (same phone number) are skipped. Rows that could not be read stay in the box so you can fix them.',
   not_found: 'Page not found', back_home: 'Back to home', server_error: 'Something went wrong. Please try again.',
+  // mobile-first redesign
+  tab_add: 'Add', cta_signup_short: 'Start free', side_trial: 'Free trial: {n} days left',
+  line_paused: 'Paused since {date}', line_ended_yesterday: 'Ended yesterday', line_ended_ago: 'Ended {n} days ago',
+  line_last_day: 'Last day today', line_ends_tomorrow: 'Ends tomorrow', line_ends_in: 'Ends in {n} days', line_till: 'Till {date}',
+  quick_checkin: 'Check in', pc_collect_label: 'Money due', pc_checked: 'checked in today', pc_collected: 'collected this month',
+  dues_none: 'Nobody owes you right now', welcome_step3: 'Remind members on WhatsApp before their plan ends',
+  big_days_left: 'days left', big_day_left: 'day left', big_days_ago: 'days since it ended', big_day_ago: 'day since it ended',
+  call: 'Call', visited_today: 'Checked in today',
+  checkin_in_today: 'in today', checkin_hint: 'Search the name, match the face with the photo, then tap Check in.',
+  hero_kicker: 'Built for Indian gyms', art_toast: 'Rahul renewed · ₹800',
+  proof_add: 'to add a member with photo', proof_renew: 'to renew and record the fee', proof_install: 'apps to install. Works in the browser',
+  price_kicker: 'One simple price', price_line: 'Every feature for your whole gym. Free for {n} days, no card needed.',
+  signup_kicker: 'Free trial, no card needed', login_sub: 'Welcome back. Your members are waiting.',
+  slogan_1: 'Every member.', slogan_2: 'Every renewal.', slogan_3: 'Every rupee.',
 };
 
 const DICTS = { en };

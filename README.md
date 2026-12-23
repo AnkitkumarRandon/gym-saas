@@ -21,7 +21,7 @@ Screenshots: `docs/screenshots/` (`p-` phone, `d-` laptop at 1366px). Fonts: Muk
 
 ## Images
 
-The home page and the log in / sign up pages have 5 photo spots. Put your photos in `public/photos/` with these names (`.jpg`, `.jpeg`, `.png` or `.webp`); until a file is there, a striped box at the same size shows its label. Details in `public/photos/README.md`.
+The home page and the log in / sign up pages have 5 photo spots. Put your photos in `public/photos/` with these names (`.jpg`, `.jpeg`, `.png` or `.webp`); until a file is there, visitors see drawn artwork in that spot (a phone showing the app, and one picture per feature). Open the home page with `?slots=1` (for example `https://gym.instautopilot.in/?slots=1`) to see a labelled box where each photo goes. Details in `public/photos/README.md`.
 
 | File | Size | Where |
 |---|---|---|

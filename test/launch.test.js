@@ -244,7 +244,11 @@ test('simple screens: welcome when empty, Needs attention with one-tap renew, im
 
   const out = client();
   const home = await (await out.go('/')).text();
-  assert.match(home, /IMAGE: Gym owner at the front desk/);
-  assert.match(home, /public\/photos\/hero\.jpg/);
   assert.match(home, /Start free for 14 days/);
+  assert.doesNotMatch(home, /IMAGE: /, 'visitors see designed artwork, not empty photo boxes');
+  assert.match(home, /class="phone-art"/);
+  // The owner can still see where each photo goes.
+  const spots = await (await out.go('/?slots=1')).text();
+  assert.match(spots, /IMAGE: Gym owner at the front desk/);
+  assert.match(spots, /public\/photos\/hero\.jpg/);
 });
