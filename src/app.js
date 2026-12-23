@@ -30,6 +30,7 @@ const { t } = require('./i18n');
 const legal = require('./legal');
 const V = require('./views');
 const billing = require('./billing');
+const MP = require('./memberpay');
 const { hashPassword, verifyPassword } = require('./password');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -50,8 +51,10 @@ const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAA
 function createApp({
   db, wa, mailer, dataDir, sessionSecret, cookieSecure = false, trustProxy = false, today = todayIST,
   appUrl = '', logger = console, billingCfg = billing.billingConfig({}), cashfree = null,
-  broadcastMonthly = 300,
+  broadcastMonthly = 300, memberPayCfg = MP.memberPayConfig({}), memberCashfree = null,
 }) {
+  // Cashfree client for one gym's own account (injectable for tests).
+  const gymCf = memberCashfree || ((gym) => MP.clientFor(memberPayCfg, gym));
   const cf = cashfree || (billingCfg.enabled ? billing.createCashfree(billingCfg) : null);
   const app = express();
   if (trustProxy) app.set('trust proxy', 1);
@@ -128,6 +131,56 @@ function createApp({
     return res.json({ ok: true });
   });
 
+  // Member fee autopay: Cashfree on the gym's own account calls this. Each gym has its own address and secret.
+  app.post('/webhooks/cashfree/members/:gymId', express.raw({ type: () => true, limit: '1mb' }), (req, res) => {
+    if (!memberPayCfg.enabled) return res.status(404).end();
+    const gym = db.prepare('SELECT * FROM gyms WHERE id = ?').get(Number(req.params.gymId));
+    if (!gym || !MP.connected(gym)) return res.status(404).end();
+    const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    if (!MP.verifyGymWebhook(memberPayCfg, gym, {
+      signature: req.get('x-webhook-signature'), timestamp: req.get('x-webhook-timestamp'), rawBody,
+    })) {
+      logger.error(`[member-autopay] webhook signature check failed for gym ${gym.id}`);
+      return res.status(401).end();
+    }
+    let payload;
+    try { payload = JSON.parse(rawBody); } catch { return res.status(400).end(); }
+    logger.log(`[member-autopay] gym ${gym.id}: ${MP.handleWebhook(db, gym, payload, today())}`);
+    return res.json({ ok: true });
+  });
+
+  // The page a member opens from WhatsApp to approve autopay. No login: the long random link is the key.
+  const subByToken = (token) => (/^[a-f0-9]{32}$/.test(token) ? db.prepare('SELECT * FROM member_subs WHERE link_token = ?').get(token) : null);
+  const cashfreeCsp = (res) => res.set('Content-Security-Policy', [
+    "default-src 'self'", "img-src 'self' data: https:", "style-src 'self' 'unsafe-inline'",
+    "script-src 'self' https://sdk.cashfree.com", "connect-src 'self' https://*.cashfree.com",
+    "frame-src https://*.cashfree.com", "form-action 'self' https://*.cashfree.com", "frame-ancestors 'none'", "base-uri 'none'",
+  ].join('; '));
+  app.get('/pay/:token', (req, res) => {
+    const sub = memberPayCfg.enabled && subByToken(req.params.token);
+    const gym = sub && db.prepare('SELECT * FROM gyms WHERE id = ?').get(sub.gym_id);
+    const member = sub && sub.member_id && db.prepare('SELECT * FROM members WHERE id = ?').get(sub.member_id);
+    req.gym = null; // a member's page: no owner menus even if the owner opens it on their own phone
+    if (!sub || !gym || !member) return render(req, res, '', V.errorPage(req.L, 404), 404);
+    res.set('Cache-Control', 'no-store');
+    const canOpen = ['INITIALIZED', 'BANK_APPROVAL_PENDING'].includes(sub.status) && sub.session_id;
+    if (canOpen) cashfreeCsp(res);
+    return render(req, res, gym.name, V.memberPayPage({
+      gym, member, sub, production: gym.cf_env === 'production', canOpen,
+    }), 200, canOpen ? html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=2" defer></script>` : '');
+  });
+  // Cashfree sends the member back here. We never trust what it posts: we ask Cashfree directly.
+  app.all('/pay/:token/return', async (req, res) => {
+    const sub = memberPayCfg.enabled && subByToken(req.params.token);
+    if (!sub) return res.redirect(303, '/');
+    const gym = db.prepare('SELECT * FROM gyms WHERE id = ?').get(sub.gym_id);
+    const client = gym && gymCf(gym);
+    if (client) {
+      try { await MP.syncSub(db, client, sub, today()); } catch (e) { logger.error('[member-autopay] could not read subscription', e.message); }
+    }
+    return res.redirect(303, `/pay/${sub.link_token}`);
+  });
+
   // Cashfree sends the owner back here (GET or POST). We never trust what it posts: we ask Cashfree directly.
   app.all('/billing/return', async (req, res) => {
     const sid = String(req.query.sid || '');
@@ -147,7 +200,7 @@ function createApp({
   app.use((req, res, next) => {
     req.bill = req.gym ? billing.accessFor(req.gym, billingCfg, today()) : null;
     if (!req.gym || req.bill.access) return next();
-    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/healthz', '/photos/', '/admin'];
+    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/healthz', '/photos/', '/admin', '/pay'];
     if (open.some((pfx) => req.path === pfx || req.path.startsWith(`${pfx}/`) || (pfx.endsWith('/') && req.path.startsWith(pfx)))) return next();
     return res.redirect('/billing');
   });
@@ -363,11 +416,20 @@ function createApp({
     // Money to collect: plans ending soon plus plans that ended in the last 30 days (not paused).
     const dues = { amount: 0, count: 0 };
     const since = addDays(tday, -30);
+    // Latest autopay per member: members whose autopay is running fine are charged by themselves, so they
+    // aren't counted as money to chase; members whose last charge failed are listed on their own.
+    const subs = new Map(db.prepare(`SELECT s.* FROM member_subs s WHERE s.gym_id = ?
+      AND s.id = (SELECT MAX(id) FROM member_subs x WHERE x.member_id = s.member_id)`).all(gym.id).map((x) => [x.member_id, x]));
+    const autopayFailed = [];
     for (const m of all) {
       const st = memberState(m, tday, gym.reminder_days);
+      const sub = subs.get(m.id);
+      m.autopay = sub && MP.isRunning(sub) ? (MP.failedNow(sub) ? 'failed' : sub.status === 'ACTIVE' ? 'on' : 'pending') : '';
+      if (m.autopay === 'failed') autopayFailed.push({ m, sub });
       stats[st] += 1;
       if (st === 'ending') ending.push(m);
       if (st === 'expired') expired.push(m);
+      if (m.autopay === 'on') continue;
       if (st === 'ending' || (st === 'expired' && m.end_date >= since)) {
         dues.amount += m.fee || 0;
         dues.count += 1;
@@ -389,7 +451,7 @@ function createApp({
     const requests = db.prepare('SELECT COUNT(*) c FROM join_requests WHERE gym_id = ?').get(gym.id).c;
     render(req, res, t(L, 'nav_home'), V.dashboard({
       L, gym, today: tday, stats, ending, expired: expired.reverse().slice(0, 20), checkedIn, setup, plans: plansOf(gym.id), csrf: req.session.csrf, total: all.length,
-      dues, waLive: wa.live, buckets, due, away, requests,
+      dues, waLive: wa.live, buckets, due, away, requests, autopayFailed,
     }));
   });
 
@@ -593,8 +655,11 @@ function createApp({
     if (!m) return;
     const payments = db.prepare('SELECT * FROM payments WHERE member_id = ? ORDER BY paid_on DESC, id DESC LIMIT 50').all(m.id);
     const checkins = db.prepare('SELECT day FROM checkins WHERE member_id = ? ORDER BY day DESC LIMIT 10').all(m.id);
+    const base = appUrl || `${req.protocol}://${req.get('host')}`;
     render(req, res, m.name, V.memberPage({
       L: req.L, gym: req.gym, m, today: today(), csrf: req.session.csrf, payments, plans: plansOf(req.gym.id), checkins, waLive: wa.live,
+      autopay: MP.ready(memberPayCfg, req.gym) || (memberPayCfg.enabled && MP.isRunning(MP.currentSub(db, m.id)))
+        ? { sub: MP.currentSub(db, m.id), ready: MP.ready(memberPayCfg, req.gym), base, firstCharge: MP.firstChargeDate(m, today()) } : null,
     }));
   });
 
@@ -640,9 +705,23 @@ function createApp({
     return res.redirect(`/members/${m.id}`);
   });
 
-  app.post('/members/:id/delete', auth, (req, res) => {
+  app.post('/members/:id/delete', auth, async (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
+    const running = MP.currentSub(db, m.id);
+    if (MP.isRunning(running)) {
+      // Deleting the member must also stop their bank mandate, or Cashfree would keep charging them.
+      const client = gymCf(req.gym);
+      try {
+        if (!client) throw new Error('Cashfree is not linked');
+        await client.cancelSubscription(running.sub_id);
+        db.prepare("UPDATE member_subs SET status = 'CANCELLED', updated_at = datetime('now') WHERE id = ?").run(running.id);
+      } catch (e) {
+        logger.error('[member-autopay] cancel before delete failed', e.message);
+        flash(req, 'This member has autopay on and it could not be stopped. Try again, or cancel it in your Cashfree dashboard first.', 'error');
+        return res.redirect(`/members/${m.id}`);
+      }
+    }
     db.prepare('DELETE FROM members WHERE id = ? AND gym_id = ?').run(m.id, req.gym.id);
     if (m.photo) deletePhoto(dataDir, req.gym.id, m.photo);
     flash(req, hiEn(req, '', `${m.name} deleted.`));
@@ -652,6 +731,10 @@ function createApp({
   app.post('/members/:id/pause', auth, (req, res) => {
     const m = memberOr404(req, res);
     if (!m) return;
+    if (MP.isRunning(MP.currentSub(db, m.id))) {
+      flash(req, 'Turn off autopay before pausing, so the member is not charged while paused.', 'error');
+      return res.redirect(`/members/${m.id}`);
+    }
     const r = pauseMember(db, m, today());
     if (r === 'expired') {
       flash(req, hiEn(req, '', `${m.name}'s membership has already ended, so there are no days to save. Renew it instead.`), 'error');
@@ -684,6 +767,91 @@ function createApp({
       ? (plan ? plan.price : m.fee) : Math.min(1000000, Math.max(0, Math.round(Number(req.body.amount) || 0)));
     const end = renewMember(db, m, today(), { months, amount, planId: plan && plan.id });
     flash(req, hiEn(req, '', `Renewed. Valid till ${fmtDate(end)}.`));
+    return res.redirect(`/members/${m.id}`);
+  });
+
+  // ---------- member fee autopay ----------
+  app.post('/members/:id/autopay', auth, limit(limits.forgot, tooMany, (req) => `ap${req.gym.id}`), async (req, res) => {
+    const m = memberOr404(req, res);
+    if (!m) return;
+    const gym = req.gym;
+    const back = `/members/${m.id}`;
+    const client = MP.ready(memberPayCfg, gym) && gymCf(gym);
+    if (!client) {
+      flash(req, 'Link your Cashfree account and switch on member autopay in Settings first.', 'error');
+      return res.redirect('/settings#autopay');
+    }
+    if (MP.isRunning(MP.currentSub(db, m.id))) {
+      flash(req, 'This member already has autopay. Stop it first to start a new one.', 'error');
+      return res.redirect(back);
+    }
+    if (m.status === 'paused') {
+      flash(req, 'Resume the membership before setting up autopay.', 'error');
+      return res.redirect(back);
+    }
+    const plan = plansOf(gym.id).find((p) => String(p.id) === String(req.body.plan_id));
+    const months = plan ? plan.months : m.plan_months;
+    const amount = plan ? plan.price : m.fee;
+    const email = String(req.body.email || '').trim().slice(0, 120);
+    if (!(amount >= 1)) {
+      flash(req, 'Pick a plan with a price above ₹0 for autopay.', 'error');
+      return res.redirect(back);
+    }
+    if (email && !EMAIL_RE.test(email)) {
+      flash(req, t(req.L, 'err_email'), 'error');
+      return res.redirect(back);
+    }
+    const base = appUrl || `${req.protocol}://${req.get('host')}`;
+    const token = crypto.randomBytes(16).toString('hex');
+    const subscriptionId = `m${m.id}-${Date.now().toString(36)}`;
+    const body = MP.subscriptionRequest(gym, m, {
+      amount, months, email, appUrl: base, subscriptionId, token, today: today(),
+    });
+    let sub;
+    try {
+      sub = await client.createSubscription(body);
+    } catch (e) {
+      logger.error(`[member-autopay] create failed for gym ${gym.id}: ${e.message}`);
+      flash(req, `Cashfree said: ${String(e.message).slice(0, 160)}. Check that Subscriptions are switched on for your Cashfree account.`, 'error');
+      return res.redirect(back);
+    }
+    db.prepare(`INSERT INTO member_subs (gym_id, member_id, sub_id, status, amount, months, first_charge, link_token, session_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(gym.id, m.id, subscriptionId, sub.subscription_status || 'INITIALIZED', amount, months,
+      body.subscription_first_charge_time.slice(0, 10), token, sub.subscription_session_id || null);
+    flash(req, 'Autopay link ready. Send it to the member on WhatsApp.');
+    return res.redirect(back);
+  });
+
+  app.post('/members/:id/autopay/check', auth, async (req, res) => {
+    const m = memberOr404(req, res);
+    if (!m) return;
+    const sub = MP.currentSub(db, m.id);
+    const client = gymCf(req.gym);
+    if (sub && client) {
+      try { await MP.syncSub(db, client, sub, today()); flash(req, 'Checked with Cashfree.'); } catch (e) {
+        logger.error('[member-autopay] check failed', e.message);
+        flash(req, 'Could not reach Cashfree. Try again in a minute.', 'error');
+      }
+    }
+    return res.redirect(`/members/${m.id}`);
+  });
+
+  app.post('/members/:id/autopay/cancel', auth, async (req, res) => {
+    const m = memberOr404(req, res);
+    if (!m) return;
+    const sub = MP.currentSub(db, m.id);
+    if (!sub || !MP.isRunning(sub)) return res.redirect(`/members/${m.id}`);
+    const client = gymCf(req.gym);
+    try {
+      if (!client) throw new Error('Cashfree is not linked');
+      // A link nobody opened yet has no mandate at Cashfree to cancel, but cancelling it there is still safe.
+      await client.cancelSubscription(sub.sub_id);
+      db.prepare("UPDATE member_subs SET status = 'CANCELLED', updated_at = datetime('now') WHERE id = ?").run(sub.id);
+      flash(req, 'Autopay stopped. No more charges for this member.');
+    } catch (e) {
+      logger.error('[member-autopay] cancel failed', e.message);
+      flash(req, 'Could not stop autopay. Try again, or cancel it in your Cashfree dashboard.', 'error');
+    }
     return res.redirect(`/members/${m.id}`);
   });
 
@@ -824,6 +992,10 @@ function createApp({
     req.session.plansSeen = true;
     render(req, res, t(req.L, 'settings_title'), V.settingsPage({
       L: req.L, gym: req.gym, plans: plansOf(req.gym.id), csrf: req.session.csrf, waLive: wa.live, isAdmin: Boolean(req.admin), billingOn: billingCfg.enabled,
+      memberPay: memberPayCfg.enabled ? {
+        connected: MP.connected(req.gym), on: Boolean(req.gym.member_pay_on), env: req.gym.cf_env,
+        webhookUrl: `${appUrl || `${req.protocol}://${req.get('host')}`}/webhooks/cashfree/members/${req.gym.id}`,
+      } : null,
     }));
   });
 
@@ -840,6 +1012,45 @@ function createApp({
         String(b.owner_name).trim().slice(0, 60), phone, days, 'en', req.gym.id);
     flash(req, hiEn(req, '', 'Settings saved.'));
     return res.redirect('/settings');
+  });
+
+  app.post('/settings/autopay', auth, limit(limits.forgot, tooMany, (req) => `apk${req.gym.id}`), async (req, res) => {
+    if (!memberPayCfg.enabled) return res.redirect('/settings');
+    const gym = req.gym;
+    const b = req.body;
+    const appId = String(b.cf_app_id || '').trim().slice(0, 100);
+    const secret = String(b.cf_secret || '').trim().slice(0, 200);
+    const env = b.cf_env === 'production' ? 'production' : 'sandbox';
+    const on = b.member_pay_on === '1' ? 1 : 0;
+    const keysChanged = Boolean(secret) || appId !== (gym.cf_app_id || '') || env !== gym.cf_env;
+    if (keysChanged) {
+      if (!appId || !(secret || gym.cf_secret_enc)) {
+        flash(req, 'Paste both the App ID and the Secret key from your Cashfree dashboard.', 'error');
+        return res.redirect('/settings#autopay');
+      }
+      const enc = secret ? MP.encryptSecret(memberPayCfg, secret) : gym.cf_secret_enc;
+      const trial = { ...gym, cf_app_id: appId, cf_secret_enc: enc, cf_env: env };
+      const client = gymCf(trial);
+      if (!client || !(await MP.keysWork(client))) {
+        flash(req, `Cashfree did not accept these keys (${env}). Check that you copied ${env === 'production' ? 'production' : 'test'} keys.`, 'error');
+        return res.redirect('/settings#autopay');
+      }
+      db.prepare('UPDATE gyms SET cf_app_id = ?, cf_secret_enc = ?, cf_env = ? WHERE id = ?').run(appId, enc, env, gym.id);
+    }
+    db.prepare('UPDATE gyms SET member_pay_on = ? WHERE id = ?').run(on && (keysChanged || MP.connected(gym)) ? 1 : 0, gym.id);
+    flash(req, on ? 'Member autopay saved and switched on.' : 'Member autopay saved. It is switched off.');
+    return res.redirect('/settings#autopay');
+  });
+
+  app.post('/settings/autopay/unlink', auth, (req, res) => {
+    const running = db.prepare("SELECT COUNT(*) c FROM member_subs WHERE gym_id = ? AND status IN ('ACTIVE', 'ON_HOLD', 'BANK_APPROVAL_PENDING', 'INITIALIZED')").get(req.gym.id).c;
+    if (running) {
+      flash(req, `${running} member${running > 1 ? 's have' : ' has'} autopay running. Stop those first, so nobody is charged without GymDesk knowing.`, 'error');
+      return res.redirect('/settings#autopay');
+    }
+    db.prepare('UPDATE gyms SET cf_app_id = NULL, cf_secret_enc = NULL, member_pay_on = 0 WHERE id = ?').run(req.gym.id);
+    flash(req, 'Cashfree unlinked.');
+    return res.redirect('/settings#autopay');
   });
 
   app.post('/settings/plans', auth, (req, res) => {
@@ -998,14 +1209,10 @@ function createApp({
     }
     db.prepare('UPDATE gyms SET sub_id = ?, sub_status = ? WHERE id = ?').run(subscriptionId, sub.subscription_status || 'INITIALIZED', gym.id);
     // Cashfree's checkout script runs only on this page, so its address is allowed here and nowhere else.
-    res.set('Content-Security-Policy', [
-      "default-src 'self'", "img-src 'self' data: https:", "style-src 'self' 'unsafe-inline'",
-      "script-src 'self' https://sdk.cashfree.com", "connect-src 'self' https://*.cashfree.com",
-      "frame-src https://*.cashfree.com", "form-action 'self' https://*.cashfree.com", "frame-ancestors 'none'", "base-uri 'none'",
-    ].join('; '));
+    cashfreeCsp(res);
     return render(req, res, t(req.L, 'bill_title'), V.checkoutPage({
       L: req.L, sessionId: sub.subscription_session_id, production: billingCfg.production,
-    }), 200, html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=1" defer></script>`);
+    }), 200, html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=2" defer></script>`);
   });
 
   app.post('/billing/cancel', auth, async (req, res) => {
