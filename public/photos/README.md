@@ -1,7 +1,7 @@
 # Photos for the public pages
 
 Put your photos here with these exact names. Any of .jpg, .jpeg, .png or .webp works.
-Until a file is here, the page shows a striped box at the same size with this label.
+Until a file is here, visitors see drawn artwork in that spot. Open the home page with ?slots=1 at the end of the address to see a labelled box where each photo goes.
 
 | File | Size | Where it shows | What to put |
 |---|---|---|---|
