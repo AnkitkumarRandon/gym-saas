@@ -10,7 +10,7 @@ A mobile-first web app for gym owners:
 - **WhatsApp**: broadcast to members, a renewal reminder to the member and owner before a plan ends (3 days by default), and a "Send renewal reminder" button.
 - **Home screen**: set-up checklist, active / ending / expired / paused counts, today's check-ins and this month's collections.
 - **Landing page, Terms and Privacy pages** (starting text, see below), installable to the phone home screen.
-- **Admin page** (`/admin`) for the emails in `ADMIN_EMAILS`: every gym, its owner, member count and last login.
+- **Admin panel** (`/admin`, log in at `/admin/login`) for platform admins, who have no gym of their own: every gym with its owner, contact details, address, billing and members, and a form to record a UPI or cash payment. Make or reset an admin on the server with `cd /var/www/gym-saas && npm run admin -- you@example.com` and open the one-time link it prints.
 - **Safety**: every gym sees only its own data, CSRF tokens, strict Content-Security-Policy, rate limits on login, sign-up, reset and broadcast, hashed passwords and reset tokens, daily database backups (14 kept), request logs, health check at `/healthz`, database upgrades that run by themselves.
 
 ## Screens
@@ -86,7 +86,9 @@ For a real launch, point a domain at the server, add an nginx site that proxies 
 2. **Email for password resets**: create a mailbox (for example in Hostinger) and fill the `SMTP_*` lines in `/var/www/gym-saas/.env`. Until then reset links only appear in `pm2 logs gym-saas`.
 3. **WhatsApp Business**: a WhatsApp Business Cloud API number, token and approved templates, then `WHATSAPP_PROVIDER=cloud`.
 4. **Legal text**: read `/terms` and `/privacy` (in `src/legal.js`), fill `BUSINESS_NAME`, `BUSINESS_ADDRESS`, `CONTACT_EMAIL`, the city and hosting location, ideally with a lawyer's review.
-5. **Your admin access**: put your email in `ADMIN_EMAILS`.
+5. **Your admin access**: on the server run `cd /var/www/gym-saas && npm run admin -- you@example.com`, open the link it prints within an hour, set a password, then log in at `/admin/login`.
+   If the server's own Node is older than 22.13 (install.sh then uses a private Node), run the scripts with it: `/opt/gym-saas-node/bin/node scripts/admin-link.js you@example.com`.
+   To delete every gym and start clean: `npm run wipe-gyms` shows what would go, `npm run wipe-gyms -- --yes` backs up the database to `DATA_DIR/backups` and deletes all gyms (admins are kept).
 6. **Payments**: Cashfree subscriptions are built in (see below) and switch on when the Cashfree keys are in `.env`.
 
 After editing `.env`, run the install command again to restart the app.

@@ -120,6 +120,7 @@ const en = {
   history: 'Payments and visits', whatsapp: 'WhatsApp', remind_short: 'Remind', pause_short: 'Pause',
   more_options: 'Joining date, fee and notes',
   wa_remind: 'Remind on WhatsApp',
+  err_admin_email: 'This email is the admin account. Log in at /admin/login instead.',
   dues_line: 'to collect from {n} members whose plans are ending or ended this month',
   dues_line_one: 'to collect from 1 member whose plan is ending or ended this month',
   import_cta: 'Import members from Excel', import_short: 'Import', import_title: 'Import members',
