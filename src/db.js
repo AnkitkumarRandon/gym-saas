@@ -162,6 +162,44 @@ const MIGRATIONS = [
       );
     `);
   },
+  (db) => {
+    // Member fee autopay: each gym links its own Cashfree account, so members' money goes to the gym's bank.
+    db.exec(`
+      ALTER TABLE gyms ADD COLUMN cf_app_id TEXT;
+      ALTER TABLE gyms ADD COLUMN cf_secret_enc TEXT;
+      ALTER TABLE gyms ADD COLUMN cf_env TEXT NOT NULL DEFAULT 'sandbox';
+      ALTER TABLE gyms ADD COLUMN member_pay_on INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE IF NOT EXISTS member_subs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        gym_id INTEGER NOT NULL REFERENCES gyms(id) ON DELETE CASCADE,
+        member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+        sub_id TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'INITIALIZED',
+        amount INTEGER NOT NULL,
+        months INTEGER NOT NULL,
+        first_charge TEXT NOT NULL,
+        link_token TEXT NOT NULL UNIQUE,
+        session_id TEXT,
+        fail_reason TEXT,
+        failed_on TEXT,
+        last_paid_on TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS member_subs_member ON member_subs(member_id);
+      CREATE TABLE IF NOT EXISTS member_pay_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        gym_id INTEGER REFERENCES gyms(id) ON DELETE CASCADE,
+        member_sub_id INTEGER REFERENCES member_subs(id) ON DELETE SET NULL,
+        type TEXT NOT NULL,
+        payment_id TEXT,
+        status TEXT,
+        amount REAL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS member_pay_paid ON member_pay_events(payment_id) WHERE type = 'PAID';
+    `);
+  },
 ];
 
 function migrate(db) {

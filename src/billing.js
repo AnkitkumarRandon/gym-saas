@@ -83,6 +83,7 @@ function createCashfree(cfg, { fetchImpl = globalThis.fetch } = {}) {
     createSubscription: (body) => call('POST', '/subscriptions', body),
     getSubscription: (id) => call('GET', `/subscriptions/${encodeURIComponent(id)}`),
     cancelSubscription: (id) => call('POST', `/subscriptions/${encodeURIComponent(id)}/manage`, { subscription_id: id, action: 'CANCEL' }),
+    getPayments: (id) => call('GET', `/subscriptions/${encodeURIComponent(id)}/payments`),
   };
 }
 
