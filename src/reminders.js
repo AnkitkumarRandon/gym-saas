@@ -49,6 +49,10 @@ async function runReminders(db, wa, today = todayIST(), billingCfg = null) {
     const due = db.prepare(`SELECT * FROM members m
       WHERE m.gym_id = ? AND m.status = 'active' AND m.end_date >= ? AND m.end_date <= ?
         AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.member_id = m.id AND r.end_date = m.end_date)
+        -- Members on working autopay are charged by themselves: a "please renew" message would only confuse them.
+        AND NOT EXISTS (SELECT 1 FROM member_subs s WHERE s.member_id = m.id AND s.status = 'ACTIVE'
+          AND (s.failed_on IS NULL OR (s.last_paid_on IS NOT NULL AND s.failed_on < s.last_paid_on))
+          AND s.id = (SELECT MAX(id) FROM member_subs x WHERE x.member_id = m.id))
       ORDER BY m.end_date, m.name`).all(gym.id, today, until);
     if (!due.length) continue;
 

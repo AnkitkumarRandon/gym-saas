@@ -587,3 +587,23 @@ details.more > summary > .ic { width: 20px; height: 20px; margin-right: 8px; col
   .auth-art { display: block; max-width: 480px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* Member fee autopay */
+.card.autopay { margin-bottom: 14px; border-left: 4px solid var(--line-2); }
+.card.autopay h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: var(--t-base); }
+.card.autopay.on { border-left-color: var(--ok, #16a34a); }
+.card.autopay.pending { border-left-color: var(--fire); }
+.card.autopay.failed { border-left-color: var(--bad, #dc2626); }
+.card.autopay .btn.wide { width: 100%; margin: 8px 0; }
+.card.autopay .row-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.copy-line span { word-break: break-all; user-select: all; }
+.form label.check { display: flex; align-items: center; gap: 10px; flex-direction: row; font-weight: 600; }
+.form label.check input { width: 22px; height: 22px; min-height: 0; flex: none; accent-color: var(--fire); }
+.autopay-failed .row-actions { display: flex; align-items: center; gap: 8px; }
+.autopay-failed .error-text { max-width: 14em; text-align: right; }
+.pay-page { padding-top: 12px; }
+.pay-page .price-card { margin: 14px 0; }
+.pay-page .checkout { margin: 12px 0; }
+.autopay-setup { margin-bottom: 14px; }
+.autopay-failed .sub { color: var(--bad-ink); white-space: normal; }
+.pay-page { padding-left: 16px; padding-right: 16px; }

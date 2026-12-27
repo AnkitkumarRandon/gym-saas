@@ -107,6 +107,37 @@ Set up once in the Cashfree dashboard (merchant.cashfree.com):
 
 You don't need to create a plan in the dashboard: the app sends a ₹699 monthly plan with each subscription. If you'd rather manage the plan in Cashfree, create a periodic monthly plan there and put its id in `CASHFREE_PLAN_ID`.
 
+## Member fee autopay (members pay their gym)
+
+Members approve UPI Autopay (or a card / bank e-mandate) once, and their gym fee is taken each time their plan ends.
+The membership renews by itself and the payment shows as "Autopay".
+
+**Whose money:** each gym links its **own** Cashfree account, so members' money goes from Cashfree straight to that
+gym's bank. GymDesk never receives or holds it. (Collecting it into one GymDesk account and paying gyms out,
+for example with Cashfree Easy Split, would make GymDesk hold other people's money, which brings payment-aggregator
+rules from RBI. That route is deliberately not used.)
+
+**Server (once):**
+1. Add a long random key to `/var/www/gym-saas/.env`: `MEMBER_PAY_KEY=` followed by the output of `openssl rand -hex 32`.
+   It encrypts the Cashfree secret each gym saves. Keep it; if it changes, gyms have to paste their secret again.
+2. Rerun `deploy/install.sh`. The log line then says `member autopay: available`.
+Without `MEMBER_PAY_KEY` nothing about member autopay shows.
+
+**Each gym (in its own Cashfree account):**
+1. Sign up at Cashfree Payments and finish KYC (business, PAN, bank account).
+2. Ask Cashfree to switch on **Subscriptions / UPI Autopay** for the account (not self-serve; Cashfree approves it).
+3. Developers > API Keys: copy the App ID and Secret key (test keys first).
+4. Developers > Webhooks: add the address shown in GymDesk Settings > Member autopay
+   (`https://<your domain>/webhooks/cashfree/members/<gym id>`) for Subscription events. Without it payments still show up,
+   from a daily check with Cashfree.
+5. In GymDesk: Settings > Member autopay: paste the keys, pick Test or Live, tick "Let members pay by autopay", Save.
+   GymDesk checks the keys with Cashfree before saving.
+
+**Using it:** open a member > Set up autopay > pick the plan > Make autopay link > Send link on WhatsApp.
+The member opens the link and approves in their UPI app (₹1 check, refunded). The first charge is the day after their
+current plan ends. A failed charge shows on Home under "Autopay failed". Stop autopay on the member's page
+(deleting a member stops it too). Pausing is blocked while autopay runs.
+
 ## Credits
 
 Feature ideas (no code copied) came from looking at open-source gym apps: the expiring/expired member lists, morning owner summary and attendance gate that blocks expired members in [spine-fitness-gym-management-system](https://github.com/imlakshay08/spine-fitness-gym-management-system) (MIT), and custom membership packages plus attendance in [laragym](https://github.com/johndavedecano/laragym).

@@ -184,7 +184,8 @@ test('an existing first-release database is upgraded in place', () => {
   const g = db.prepare('SELECT * FROM gyms').get();
   assert.equal(g.session_version, 1);
   assert.equal(g.lang, 'en');
-  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '3');
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '4');
+  assert.equal(db.prepare('SELECT member_pay_on, cf_env FROM gyms').get().member_pay_on, 0);
   openDb(file).close(); // running again changes nothing
 
   const b1 = backupDb(db, dir, '2026-12-20');

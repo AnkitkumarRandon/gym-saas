@@ -9,5 +9,5 @@
       if (result && result.error) box.querySelector('[data-cf-error]').textContent = result.error.message;
     });
   box.querySelector('[data-cf-open]').addEventListener('click', open);
-  open();
+  if (box.dataset.cfAuto !== '0') open();
 }());
