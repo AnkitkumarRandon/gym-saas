@@ -64,16 +64,14 @@ function resumeMember(db, member, today) {
 
 /**
  * Renew for another plan period. If the membership is still running, the new period starts the day after
- * it ends; if it already expired, it starts today (or right after the end, within graceDays). Records the payment.
+ * it ends; if it already expired, it starts today. Records the payment.
  */
 function renewMember(db, member, today, {
-  months, amount, planId, note = 'Renewal', graceDays = 0,
+  months, amount, planId, note = 'Renewal',
 } = {}) {
   const m = months || member.plan_months;
   const fee = amount === undefined ? member.fee : amount;
-  // graceDays: an autopay charge that lands a few days late (bank retry) still pays for the period that
-  // started the day after the old plan ended, so the member's dates don't drift.
-  const start = member.end_date >= addDays(today, -graceDays) ? addDays(member.end_date, 1) : today;
+  const start = member.end_date >= today ? addDays(member.end_date, 1) : today;
   const newEnd = planEnd(start, m);
   tx(db, () => {
     db.prepare('UPDATE members SET end_date = ?, plan_months = ?, fee = ?, plan_id = COALESCE(?, plan_id) WHERE id = ?')

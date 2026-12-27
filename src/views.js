@@ -19,14 +19,6 @@ function waRemindLink(gym, m, today) {
 }
 
 const brandName = () => process.env.BRAND_NAME || 'GymDesk';
-
-// Member fee autopay: the WhatsApp message with the member's own link to approve autopay.
-function autopayLinkText(gym, m, sub, base) {
-  const every = sub.months === 1 ? 'every month' : `every ${sub.months} months`;
-  return `Hi ${m.name}, you can now pay your ${gym.name} fee by autopay: ${inr(sub.amount)} ${every}, first on ${fmtDate(sub.first_charge)}. `
-    + `Approve it once in your UPI app here: ${base}/pay/${sub.link_token} . You can stop it any time from your UPI app.`;
-}
-const autopayEvery = (sub) => (sub.months === 1 ? 'every month' : `every ${sub.months} months`);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // "25 Dec" in the current year, "25 Dec 2027" otherwise: short enough for a phone row.
@@ -126,7 +118,7 @@ function layout({
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="preload" href="/static/fonts/mukta-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=22">
+<link rel="stylesheet" href="/static/style.css?v=23">
 <script src="/static/app.js?v=9" defer></script>
 ${headExtra}
 </head>
@@ -357,14 +349,14 @@ function quickRenew(L, m, plans, csrf, cls = 'btn small', withIcon = false) {
     <button class="${cls}">${withIcon ? icon('renew') : ''}<span>${t(L, 'renew')}</span></button></form>`;
 }
 
-function memberRow(L, m, today, days, extra = '', subText = '') {
+function memberRow(L, m, today, days, extra = '') {
   const st = memberState(m, today, days);
   return html`
   <li class="member">
     ${avatar(m, 'sm', st)}
     <div class="grow">
       <a class="name stretched" href="/members/${m.id}">${m.name}</a>
-      <div class="sub ${st}">${subText || shortLine(L, m, today, days)}</div>
+      <div class="sub ${st}">${shortLine(L, m, today, days)}</div>
     </div>
     ${extra || stateChip(L, st)}
   </li>`;
@@ -389,10 +381,7 @@ function renewalsPanel(L, {
     <div class="panel-head"><h2>${t(L, 'renewals_title')}</h2>${total ? html`<span class="count">${total}</span>` : ''}</div>
     <nav class="due-chips" aria-label="${t(L, 'renewals_title')}">${['ended', 'today', 'd3', 'd7', 'd15'].map(chip)}</nav>
     ${list.length
-    ? html`<ul class="list">${list.map((m) => memberRow(L, m, today, days, m.autopay === 'on'
-      // Autopay will renew this member by itself: no Renew button, so nobody pays twice by mistake.
-      ? html`<span class="chip active">Autopay</span>`
-      : html`<span class="row-actions">${remind(m)}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>
+    ? html`<ul class="list">${list.map((m) => memberRow(L, m, today, days, html`<span class="row-actions">${remind(m)}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>
       ${all.length > list.length ? html`<a class="see-all" href="/members?state=${due === 'ended' ? 'expired' : 'ending'}">${t(L, 'due_see_all', { n: all.length })}</a>` : ''}`
     : html`<p class="empty all-good">${t(L, total ? `due_none_${due}` : 'attention_none')}</p>`}
   </section>`;
@@ -400,7 +389,7 @@ function renewalsPanel(L, {
 
 function dashboard({
   L, gym, today, stats, ending, expired, checkedIn, plans, csrf, total, dues = { amount: 0, count: 0 }, waLive = false,
-  buckets = null, due = 'd3', away = null, requests = 0, autopayFailed = [],
+  buckets = null, due = 'd3', away = null, requests = 0,
 }) {
   const days = gym.reminder_days;
   if (!total) {
@@ -451,17 +440,9 @@ function dashboard({
   }) : html`<section class="panel dash-main">
     <div class="panel-head"><h2>${t(L, 'attention_title')}</h2>${attention.length ? html`<span class="count">${attention.length}</span>` : ''}</div>
     ${attention.length
-    ? html`<ul class="list">${attention.map((m) => memberRow(L, m, today, days, m.autopay === 'on'
-      // Autopay will renew this member by itself: no Renew button, so nobody pays twice by mistake.
-      ? html`<span class="chip active">Autopay</span>`
-      : html`<span class="row-actions">${remind(m)}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>`
+    ? html`<ul class="list">${attention.map((m) => memberRow(L, m, today, days, html`<span class="row-actions">${remind(m)}${quickRenew(L, m, plans, csrf)}</span>`))}</ul>`
     : html`<p class="empty all-good">${t(L, 'attention_none')}</p>`}
   </section>`}
-  ${autopayFailed.length ? html`<section class="panel dash-main autopay-failed">
-    <div class="panel-head"><h2>Autopay failed</h2><span class="count">${autopayFailed.length}</span></div>
-    <ul class="list">${autopayFailed.map(({ m, sub }) => memberRow(L, m, today, days, html`<span class="row-actions">${remind(m)}</span>`,
-    `${shortDate(sub.failed_on, today)}: ${sub.fail_reason || 'Charge failed'}`))}</ul>
-  </section>` : ''}
   <div class="dash-extra">
     ${requests ? html`<a class="nudge req" href="/members/requests">${icon('inbox')}<span><b>${t(L, requests === 1 ? 'req_nudge_one' : 'req_nudge', { n: requests })}</b><em>${t(L, 'req_nudge_sub')}</em></span>${icon('next')}</a>` : ''}
     ${away && away.length ? html`<a class="nudge away" href="/members?state=away">${icon('sleep')}<span><b>${t(L, away.length === 1 ? 'away_nudge_one' : 'away_nudge', { n: away.length })}</b><em>${t(L, 'away_nudge_sub')}</em></span>${icon('next')}</a>` : ''}
@@ -578,48 +559,28 @@ function memberForm({
   </div>`;
 }
 
-function autopayCard(L, gym, m, plans, csrf, { sub, ready, base, firstCharge }) {
-  const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
-  const running = sub && ['ACTIVE', 'BANK_APPROVAL_PENDING', 'ON_HOLD', 'INITIALIZED'].includes(sub.status);
-  const failed = running && sub.failed_on && (!sub.last_paid_on || sub.failed_on >= sub.last_paid_on);
-  const stop = html`<form method="post" action="/members/${m.id}/autopay/cancel" class="inline" data-confirm="Stop autopay for ${m.name}? No more charges will be taken.">${hidden}<button class="link danger">Stop autopay</button></form>`;
-  const check = html`<form method="post" action="/members/${m.id}/autopay/check" class="inline">${hidden}<button class="btn small ghost">Check now</button></form>`;
-  if (running && (sub.status === 'INITIALIZED' || sub.status === 'BANK_APPROVAL_PENDING')) {
-    const link = `${base}/pay/${sub.link_token}`;
-    return html`<section class="card autopay pending" id="autopay">
-      <h3>${icon('card')}<span>Autopay: waiting for ${m.name}</span></h3>
-      <p class="small">${inr(sub.amount)} ${autopayEvery(sub)}, first charge on ${fmtDate(sub.first_charge)}. ${m.name} has to approve it once in their UPI app.</p>
-      <a class="btn wa wide" href="https://wa.me/${m.phone}?text=${encodeURIComponent(autopayLinkText(gym, m, sub, base))}" target="_blank" rel="noopener">${icon('wa')}<span>Send link on WhatsApp</span></a>
-      <p class="muted small copy-line">Link: <span>${link}</span></p>
-      <div class="row-actions">${check}${stop}</div>
-    </section>`;
-  }
-  if (running) {
-    return html`<section class="card autopay ${failed ? 'failed' : 'on'}" id="autopay">
-      <h3>${icon('card')}<span>${failed ? 'Autopay: last charge failed' : 'Autopay on'}</span></h3>
-      <p class="small">${inr(sub.amount)} ${autopayEvery(sub)}. ${sub.status === 'ON_HOLD' ? 'Cashfree has put it on hold.' : `Next charge around ${fmtDate(addDays(m.end_date, 1))}.`}</p>
-      ${failed ? html`<p class="small error-text">${fmtDate(sub.failed_on)}: ${sub.fail_reason || 'Charge failed'}. Cashfree may try again; collect by hand if it doesn't.</p>` : ''}
-      ${sub.last_paid_on ? html`<p class="muted small">Last paid by autopay on ${fmtDate(sub.last_paid_on)}.</p>` : ''}
-      <div class="row-actions">${check}${stop}</div>
-    </section>`;
-  }
-  if (!ready) return '';
-  if (m.status === 'paused') return '';
+// UPI box on the member page: QR the member scans at the desk, the pay link for WhatsApp, and "Mark paid".
+function upiCard(L, gym, m, plans, csrf, upi) {
   const p = renewPlan(m, plans);
-  return html`<details class="more autopay-setup" id="autopay">
-    <summary>Set up autopay</summary>
-    <form method="post" action="/members/${m.id}/autopay" class="form">
-      ${hidden}
-      <label>Plan<select name="plan_id">${plans.filter((x) => x.price > 0).map((x) => planOption(L, x, p && x.id === p.id))}</select></label>
-      <label>Member's email (optional)<input name="email" type="email" maxlength="120" placeholder="Cashfree sends payment notices here"></label>
-      <p class="muted small">First charge on ${fmtDate(firstCharge)}, then again each time the plan ends. Money goes to your own Cashfree account. If you leave the email empty, your email is used.</p>
-      <button class="btn">Make autopay link</button>
-    </form>
-  </details>`;
+  const send = `https://wa.me/${m.phone}?text=${encodeURIComponent(`Hi ${m.name}, you can pay your ${gym.name} fee${upi.amount ? ` of ${inr(upi.amount)}` : ''} by UPI here: ${upi.pageUrl}`)}`;
+  return html`<section class="card upi-card" id="upi">
+    <h3>${icon('card')}<span>Pay by UPI${upi.amount ? html` · ${inr(upi.amount)}` : ''}</span></h3>
+    <div class="upi-body">
+      <div class="upi-qr" role="img" aria-label="UPI QR code to pay ${gym.name}">${raw(upi.qr)}</div>
+      <div class="upi-side">
+        <p class="small">Scan with any UPI app. The money goes to <b>${gym.upi_id}</b>.</p>
+        ${upi.pageUrl ? html`<a class="btn wa small" href="${send}" target="_blank" rel="noopener">${icon('wa')}<span>Send pay link</span></a>` : ''}
+      </div>
+    </div>
+    ${p && m.status !== 'paused' ? html`<form method="post" action="/members/${m.id}/renew" class="inline" data-confirm="Did ${inr(p.price)} from ${m.name} reach your UPI app? This renews ${monthsText(L, p.months)}.">
+      <input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="plan_id" value="${p.id}"><input type="hidden" name="method" value="upi">
+      <button class="btn wide">Mark paid by UPI</button></form>
+    <p class="muted small">Check your UPI app first. ${brandName()} can't see UPI payments, so it only marks it paid when you tap.</p>` : ''}
+  </section>`;
 }
 
 function memberPage({
-  L, gym, m, today, csrf, payments, plans, checkins, waLive = false, autopay = null,
+  L, gym, m, today, csrf, payments, plans, checkins, waLive = false, upi = null,
 }) {
   const st = memberState(m, today, gym.reminder_days);
   const left = daysLeft(m, today);
@@ -636,10 +597,6 @@ function memberPage({
   let main = '';
   if (st === 'paused') main = post('resume', html`${icon('play')}<span>${t(L, 'resume')}</span>`, 'btn big');
   else if (st === 'expired' || st === 'ending') main = p ? quickRenew(L, m, plans, csrf, 'btn big', true) : '';
-  const apSub = autopay && autopay.sub;
-  const apRunning = Boolean(apSub && ['ACTIVE', 'BANK_APPROVAL_PENDING', 'ON_HOLD', 'INITIALIZED'].includes(apSub.status));
-  const apOn = apRunning && apSub.status === 'ACTIVE' && !(apSub.failed_on && (!apSub.last_paid_on || apSub.failed_on >= apSub.last_paid_on));
-  if (apOn && st === 'ending') main = html`<p class="done-badge">${icon('card')}<span>Autopay renews on ${fmtDate(addDays(m.end_date, 1))}</span></p>`;
   const visitedToday = checkins.some((c) => c.day === today);
   if (st === 'active') {
     main = visitedToday ? html`<p class="done-badge">${icon('checkin')}<span>${t(L, 'visited_today')}</span></p>`
@@ -658,21 +615,21 @@ function memberPage({
       <div class="profile-big"><b>${big}</b><span>${bigLabel}</span></div>
     </section>
     <div class="primary">${main}
-      ${p && !apOn && (st === 'expired' || st === 'ending') ? html`<p class="muted small">${t(L, 'renew_will', { plan: monthsText(L, p.months), price: inr(p.price) })}</p>` : ''}
+      ${p && (st === 'expired' || st === 'ending') ? html`<p class="muted small">${t(L, 'renew_will', { plan: monthsText(L, p.months), price: inr(p.price) })}</p>` : ''}
       ${st === 'paused' ? html`<p class="muted small">${t(L, 'resume_hint')}</p>` : ''}
     </div>
     <div class="quick-actions">
-      ${(st === 'ending' || st === 'expired') && !waLive && !apOn
+      ${(st === 'ending' || st === 'expired') && !waLive
     ? html`<a class="qa wa" href="${waRemindLink(gym, m, today)}" target="_blank" rel="noopener">${icon('wa')}<span>${t(L, 'wa_remind')}</span></a>`
     : html`<a class="qa wa" href="https://wa.me/${m.phone}" target="_blank" rel="noopener">${icon('wa')}<span>${t(L, 'whatsapp')}</span></a>`}
-      ${(st === 'ending' || st === 'expired') && waLive && !apOn ? html`<form method="post" action="/members/${m.id}/remind" class="inline">${hidden}<button class="qa">${icon('broadcast')}<span>${t(L, 'remind_short')}</span></button></form>` : ''}
+      ${(st === 'ending' || st === 'expired') && waLive ? html`<form method="post" action="/members/${m.id}/remind" class="inline">${hidden}<button class="qa">${icon('broadcast')}<span>${t(L, 'remind_short')}</span></button></form>` : ''}
       <a class="qa" href="tel:+${m.phone}">${icon('phone')}<span>${t(L, 'call')}</span></a>
-      ${(st === 'active' || st === 'ending') && !apRunning ? html`<form method="post" action="/members/${m.id}/pause" class="inline">${hidden}<button class="qa">${icon('pause')}<span>${t(L, 'pause_short')}</span></button></form>` : ''}
+      ${st === 'active' || st === 'ending' ? html`<form method="post" action="/members/${m.id}/pause" class="inline">${hidden}<button class="qa">${icon('pause')}<span>${t(L, 'pause_short')}</span></button></form>` : ''}
       <a class="qa" href="/members/${m.id}/edit">${icon('edit')}<span>${t(L, 'edit')}</span></a>
     </div>
   </div>
   <div class="split-side">
-    ${autopay ? autopayCard(L, gym, m, plans, csrf, autopay) : ''}
+    ${upi ? upiCard(L, gym, m, plans, csrf, upi) : ''}
     <dl class="facts">
       <dt>${t(L, 'whatsapp_no')}</dt><dd>${fmtPhone(m.phone)}</dd>
       <dt>${t(L, 'plan')}</dt><dd>${monthsText(L, m.plan_months)}, ${inr(m.fee)}</dd>
@@ -775,7 +732,7 @@ function messagesPage({ L, messages }) {
 }
 
 function settingsPage({
-  L, gym, plans, csrf, waLive, isAdmin, billingOn, memberPay = null,
+  L, gym, plans, csrf, waLive, isAdmin, billingOn,
 }) {
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
   return html`
@@ -828,6 +785,15 @@ function settingsPage({
   </form>
   </section>
   <section>
+  <h3 id="upi">Member payments by UPI</h3>
+  <form method="post" action="/settings/upi" class="form card">
+    ${hidden}
+    <label>Gym UPI ID<input name="upi_id" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="irondengym@okicici" value="${gym.upi_id || ''}"></label>
+    <p class="muted small">Members get a pay link and QR in their renewal reminder. Money goes straight to this UPI ID. You mark it paid after you see it in your UPI app.</p>
+    <button class="btn">Save UPI ID</button>
+  </form>
+  </section>
+  <section>
   <h3 id="whatsapp">${t(L, 'wa_title')}</h3>
   <div class="card wa-card ${waLive ? 'live' : 'test'}">
     <p><b>${waLive ? t(L, 'wa_live') : t(L, 'wa_test')}</b></p>
@@ -835,24 +801,6 @@ function settingsPage({
     <form method="post" action="/settings/test-message">${hidden}<button class="btn ghost">${t(L, 'send_test')}</button></form>
   </div>
   </section>
-  ${memberPay ? html`<section>
-  <h3 id="autopay">Member autopay</h3>
-  <div class="card autopay-settings">
-    <p><b>${memberPay.connected ? (memberPay.on ? 'On' : 'Linked, switched off') : 'Not set up'}</b>${memberPay.connected ? html` · ${memberPay.env === 'production' ? 'live money' : 'test mode'}` : ''}</p>
-    <p class="muted small">Members approve UPI Autopay once, and their fee is taken each time their plan ends. The money goes from Cashfree straight to your bank. ${brandName()} never holds it.</p>
-    <form method="post" action="/settings/autopay" class="form">
-      ${hidden}
-      <label>Cashfree App ID<input name="cf_app_id" maxlength="100" autocomplete="off" value="${gym.cf_app_id || ''}"></label>
-      <label>Cashfree Secret key<input name="cf_secret" type="password" maxlength="200" autocomplete="new-password" placeholder="${memberPay.connected ? 'Saved. Leave empty to keep it' : 'From Cashfree: Developers > API Keys'}"></label>
-      <label>Keys are for<select name="cf_env"><option value="sandbox" ${memberPay.env !== 'production' ? raw('selected') : ''}>Test (sandbox)</option><option value="production" ${memberPay.env === 'production' ? raw('selected') : ''}>Live money (production)</option></select></label>
-      <label class="check"><input type="checkbox" name="member_pay_on" value="1" ${memberPay.on ? raw('checked') : ''}> Let members pay by autopay</label>
-      <button class="btn">Save</button>
-    </form>
-    <p class="muted small">In Cashfree, add this webhook for Subscriptions so payments show up at once (otherwise they show up within a day):</p>
-    <p class="small copy-line"><span>${memberPay.webhookUrl}</span></p>
-    ${memberPay.connected ? html`<form method="post" action="/settings/autopay/unlink" data-confirm="Unlink your Cashfree account?">${hidden}<button class="link danger">Unlink Cashfree</button></form>` : ''}
-  </div>
-  </section>` : ''}
   <section>
   <h3>${t(L, 'security_title')}</h3>
   <form method="post" action="/settings/password" class="form card">
@@ -893,36 +841,6 @@ function billingPage({
   ${enabled && bill.state === 'trial' && !running ? html`<p class="muted">${t(L, 'bill_trial_cta')}</p>` : ''}
   ${enabled && !running ? html`<form method="post" action="/billing/start">${hidden}<button class="btn big plate wide">${t(L, 'bill_start')}</button></form>` : ''}
   ${enabled && running ? html`<form method="post" action="/billing/cancel" class="danger-zone" data-confirm="${t(L, 'bill_cancel_confirm')}">${hidden}<button class="link danger">${t(L, 'bill_cancel')}</button></form>` : ''}
-  </div>`;
-}
-
-function memberPayPage({
-  gym, member, sub, production, canOpen,
-}) {
-  const first = String(member.name).split(' ')[0];
-  let body;
-  if (sub.status === 'ACTIVE') {
-    body = html`<p class="bill-line active">Autopay is on. ${inr(sub.amount)} will be paid ${autopayEvery(sub)}, from ${fmtDate(sub.first_charge)}.</p>
-      <p class="muted small">You can stop it any time from your UPI app (Autopay or Mandates section).</p>`;
-  } else if (canOpen) {
-    body = html`<div class="checkout" data-cf-auto="0" data-cf-session="${sub.session_id}" data-cf-mode="${production ? 'production' : 'sandbox'}">
-      <p>Approve once in your UPI app. ₹1 is taken to check your account and given back.</p>
-      <button class="btn big plate wide" data-cf-open>Set up autopay</button>
-      <p class="error-text small" data-cf-error></p>
-    </div>`;
-  } else {
-    body = html`<p class="bill-line">This link no longer works. Please ask ${gym.name} for a new one.</p>`;
-  }
-  return html`
-  <div class="narrow center pay-page">
-    <p class="eyebrow">${gym.name}</p>
-    <h1>Hi ${first}</h1>
-    <section class="price-card">
-      <div class="price">${inr(sub.amount)}<span>${sub.months === 1 ? '/month' : ` / ${sub.months} months`}</span></div>
-      <p>Your gym fee, paid by itself ${autopayEvery(sub)}. First payment on ${fmtDate(sub.first_charge)}.</p>
-    </section>
-    ${body}
-    <p class="muted small">Payments go to ${gym.name} through Cashfree Payments.</p>
   </div>`;
 }
 
@@ -1150,6 +1068,27 @@ function joinPage({
   </div>`;
 }
 
+function payPage({
+  g, m, amount, link, qr, today,
+}) {
+  const first = String(m.name).split(' ')[0];
+  const ended = m.end_date < today;
+  return html`
+  <div class="narrow center pay-page">
+    <p class="eyebrow">${g.name}</p>
+    <h1>Hi ${first}</h1>
+    <section class="price-card">
+      ${amount ? html`<div class="price">${inr(amount)}</div>` : ''}
+      <p>${ended ? `Your membership ended on ${fmtDate(m.end_date)}.` : `Your membership is valid till ${fmtDate(m.end_date)}.`} Pay your fee by UPI to renew.</p>
+    </section>
+    <a class="btn big plate wide" href="${link}">Pay${amount ? ` ${inr(amount)}` : ''} with a UPI app</a>
+    <p class="muted small">On a computer? Scan this with your phone's UPI app.</p>
+    <div class="upi-qr big" role="img" aria-label="UPI QR code to pay ${g.name}">${raw(qr)}</div>
+    <p class="small">UPI ID: <b class="copy-line"><span>${g.upi_id}</span></b></p>
+    <p class="muted small">After you pay, show the payment screen at the desk. ${g.name} marks your membership renewed once they see it.</p>
+  </div>`;
+}
+
 function joinDone({
   L, g, name, plan,
 }) {
@@ -1169,6 +1108,6 @@ function errorPage(L, status) {
 
 module.exports = {
   layout, landing, signupPage, loginPage, forgotPage, resetPage, dashboard, membersPage, memberForm, memberPage,
-  checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage, billingPage, checkoutPage, memberPayPage, autopayLinkText,
-  importPage, adminGymPage, waRemindLink, adminLoginPage, adminSetupPage, requestsPage, posterPage, joinPage, joinDone,
+  checkinPage, broadcastPage, messagesPage, settingsPage, legalPage, adminPage, errorPage, billingPage, checkoutPage,
+  importPage, adminGymPage, waRemindLink, adminLoginPage, adminSetupPage, requestsPage, posterPage, joinPage, joinDone, payPage,
 };

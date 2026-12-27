@@ -13,7 +13,6 @@ const { createMailer } = require('./mailer');
 const { startReminderScheduler } = require('./reminders');
 const { backupDb } = require('./backups');
 const { billingConfig } = require('./billing');
-const { memberPayConfig, syncAll } = require('./memberpay');
 
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 fs.mkdirSync(dataDir, { recursive: true });
@@ -38,27 +37,21 @@ const app = createApp({
   appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
   billingCfg: billingConfig(process.env),
   broadcastMonthly: Math.max(0, Math.round(Number(process.env.BROADCAST_MONTHLY_MESSAGES ?? 300)) || 0),
-  memberPayCfg: memberPayConfig(process.env),
 });
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
 const server = app.listen(port, host, () => {
-  console.log(`GymDesk running on http://${host}:${port} (WhatsApp: ${wa.live ? 'live' : 'test mode'}, email: ${mailer.live ? 'SMTP' : 'log only'}, payments: ${billingConfig(process.env).enabled ? (billingConfig(process.env).production ? 'Cashfree live' : 'Cashfree sandbox') : 'off'}, member autopay: ${memberPayConfig(process.env).enabled ? 'available' : 'off'})`);
+  console.log(`GymDesk running on http://${host}:${port} (WhatsApp: ${wa.live ? 'live' : 'test mode'}, email: ${mailer.live ? 'SMTP' : 'log only'}, payments: ${billingConfig(process.env).enabled ? (billingConfig(process.env).production ? 'Cashfree live' : 'Cashfree sandbox') : 'off'})`);
 });
 
 let timer = null;
 if (process.env.REMINDERS !== 'off') {
   timer = startReminderScheduler(db, wa, {
+    appUrl: (process.env.APP_URL || '').replace(/\/$/, ''),
     hour: Number(process.env.REMINDER_HOUR_IST || 9),
     billingCfg: billingConfig(process.env),
-    onDaily: (day) => {
-      console.log(`[backup] ${backupDb(db, dataDir, day)}`);
-      // Backup for missed Cashfree webhooks: re-read every running member autopay once a day.
-      syncAll(db, memberPayConfig(process.env), { today: day })
-        .then((r) => console.log(`[member-autopay] ${day}: ${r.checked} checked, ${r.renewed} renewed, ${r.failed} failed`))
-        .catch((e) => console.error('[member-autopay] daily check failed', e));
-    },
+    onDaily: (day) => console.log(`[backup] ${backupDb(db, dataDir, day)}`),
   });
 }
 

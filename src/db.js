@@ -182,7 +182,7 @@ const MIGRATIONS = [
     `);
   },
   (db) => {
-    // Member fee autopay: each gym links its own Cashfree account, so members' money goes to the gym's bank.
+    // No longer used: per-gym Cashfree member autopay (Dec 2026), replaced by the UPI ID in migration 5.
     db.exec(`
       ALTER TABLE gyms ADD COLUMN cf_app_id TEXT;
       ALTER TABLE gyms ADD COLUMN cf_secret_enc TEXT;
@@ -217,6 +217,15 @@ const MIGRATIONS = [
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
       CREATE UNIQUE INDEX IF NOT EXISTS member_pay_paid ON member_pay_events(payment_id) WHERE type = 'PAID';
+    `);
+  },
+  (db) => {
+    // Member fees by UPI straight to the gym (replaces the per-gym Cashfree autopay above; its columns and
+    // tables stay so existing databases upgrade cleanly, but nothing uses them any more).
+    db.exec(`
+      ALTER TABLE gyms ADD COLUMN upi_id TEXT;
+      ALTER TABLE members ADD COLUMN pay_token TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS members_pay_token ON members(pay_token);
     `);
   },
 ];
