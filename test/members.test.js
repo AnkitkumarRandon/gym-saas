@@ -84,7 +84,7 @@ test('cloud adapter sends a template when one is configured', async () => {
   }, { fetchImpl });
   const r = await wa.send({ to: '919876543210', kind: 'broadcast', text: 'x', params: ['Iron Den', 'Closed\nSunday'] });
   assert.deepEqual(r, { status: 'sent', id: 'wamid.1' });
-  assert.equal(calls[0].url, 'https://graph.facebook.com/v21.0/123/messages');
+  assert.equal(calls[0].url, 'https://graph.facebook.com/v26.0/123/messages');
   assert.equal(calls[0].body.template.name, 'gym_broadcast');
   assert.equal(calls[0].body.template.components[0].parameters[1].text, 'Closed | Sunday');
   const r2 = await wa.send({ to: '919876543210', kind: 'test', text: 'hello' });

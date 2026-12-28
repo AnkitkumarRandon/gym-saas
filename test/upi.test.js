@@ -91,6 +91,10 @@ test('full flow: save UPI ID, member pay page, reminder link, mark paid', async 
   await runReminders(db, wa, '2026-12-28', null, { appUrl: 'https://gym.example' });
   const msg = db.prepare("SELECT body FROM messages WHERE kind = 'reminder_member' ORDER BY id DESC").get();
   assert.match(msg.body, new RegExp(`Pay ₹800 by UPI here: https://gym.example/pay/${token}`));
+  // The WhatsApp template gets the same pay line as its 5th parameter.
+  const { payLine } = require('../src/reminders');
+  assert.equal(payLine({ payUrl: 'https://gym.example/pay/x', payAmount: 800 }), 'Pay ₹800 by UPI here: https://gym.example/pay/x');
+  assert.equal(payLine({}), 'Please renew at the front desk.');
   assert.match(await (await go('/dashboard')).text(), new RegExp(encodeURIComponent(`https://gym.example/pay/${token}`)));
 
   // Mark paid by UPI renews the plan and records the payment as UPI.

@@ -22,6 +22,12 @@ function memberText(gym, m, left, today) {
     + (pay ? `${pay} , or renew at the front desk. See you at the gym!` : 'Please renew at the front desk to keep training without a break. See you at the gym!');
 }
 
+// The member reminder template's {{5}}: the UPI pay link when the gym has one, else the front desk.
+function payLine(m) {
+  return m.payUrl ? `Pay${m.payAmount ? ` ${inr(m.payAmount)}` : ''} by UPI here: ${m.payUrl}`
+    : 'Please renew at the front desk.';
+}
+
 /** Attach the UPI pay link and amount to a member row, for memberText. */
 function withPayLink(db, gym, m, appUrl) {
   const url = payUrl(db, gym, m, appUrl);
@@ -34,7 +40,8 @@ async function remindMember(db, wa, gym, m, today = todayIST()) {
   const left = diffDays(today, m.end_date);
   return sendAndLog(db, wa, {
     gymId: gym.id, memberId: m.id, to: m.phone, kind: 'reminder_member', lang: 'en',
-    text: memberText(gym, m, left, today), params: [m.name, gym.name, fmtDate(m.end_date), Math.max(0, left)],
+    text: memberText(gym, m, left, today),
+    params: [m.name, gym.name, fmtDate(m.end_date), Math.max(0, left), payLine(m)],
   });
 }
 
@@ -113,5 +120,5 @@ function startReminderScheduler(db, wa, {
 }
 
 module.exports = {
-  runReminders, startReminderScheduler, memberText, ownerText, remindMember, withPayLink,
+  runReminders, startReminderScheduler, memberText, payLine, ownerText, remindMember, withPayLink,
 };
