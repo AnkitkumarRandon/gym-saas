@@ -6,6 +6,9 @@
  * CASHFREE_WEBHOOK_SECRET (defaults to CASHFREE_SECRET), CASHFREE_API_VERSION (default 2025-01-01),
  * CASHFREE_PLAN_ID (optional: use a plan made in the Cashfree dashboard instead of the price below),
  * BILLING_PRICE (rupees a month, default 699), TRIAL_DAYS (default 14), GRACE_DAYS (default 3).
+ * CASHFREE_AUTOPAY=on switches on UPI Autopay subscriptions (needs Cashfree's approval of Subscriptions on
+ * your account). Until then (the default) owners pay one month at a time with a normal Cashfree payment
+ * (UPI, card, net banking), and each payment adds a month to their paid period.
  * Without CASHFREE_APP_ID and CASHFREE_SECRET billing is off and every gym has full access.
  *
  * Access: a gym may use the app while its free trial runs, or while it is paid up (paid_until) plus GRACE_DAYS.
@@ -32,6 +35,7 @@ function billingConfig(env = process.env) {
     price: Math.max(1, Math.round(Number(env.BILLING_PRICE || 699))),
     trialDays: Math.max(0, Math.round(Number(env.TRIAL_DAYS ?? 14))),
     graceDays: Math.max(0, Math.round(Number(env.GRACE_DAYS ?? 3))),
+    autopay: String(env.CASHFREE_AUTOPAY || '').toLowerCase() === 'on',
   };
 }
 
@@ -83,6 +87,8 @@ function createCashfree(cfg, { fetchImpl = globalThis.fetch } = {}) {
     createSubscription: (body) => call('POST', '/subscriptions', body),
     getSubscription: (id) => call('GET', `/subscriptions/${encodeURIComponent(id)}`),
     cancelSubscription: (id) => call('POST', `/subscriptions/${encodeURIComponent(id)}/manage`, { subscription_id: id, action: 'CANCEL' }),
+    createOrder: (body) => call('POST', '/orders', body),
+    getOrder: (id) => call('GET', `/orders/${encodeURIComponent(id)}`),
   };
 }
 
@@ -114,6 +120,66 @@ function subscriptionRequest(gym, cfg, { appUrl, today = todayIST(), subscriptio
     subscription_expiry_time: `${addDays(today, 3650)}T23:59:59+05:30`,
     subscription_tags: { gym_id: String(gym.id) },
   };
+}
+
+/** A one-time payment of `months` months for a gym (used while autopay is off). */
+function orderRequest(gym, cfg, { appUrl, orderId, months = 1 }) {
+  return {
+    order_id: orderId,
+    order_amount: cfg.price * months,
+    order_currency: 'INR',
+    customer_details: {
+      customer_id: `gym${gym.id}`,
+      customer_name: String(gym.owner_name || 'Gym owner').padEnd(3, ' ').slice(0, 100),
+      customer_email: gym.email,
+      customer_phone: String(gym.owner_phone).replace(/^91/, ''),
+    },
+    order_meta: { return_url: `${appUrl}/billing/paid?order_id=${encodeURIComponent(orderId)}` },
+    order_note: `GymDesk ${months} month${months === 1 ? '' : 's'} for ${gym.name}`.slice(0, 200),
+    order_tags: { gym_id: String(gym.id), months: String(months) },
+  };
+}
+
+/**
+ * Add `months` to a gym's paid period. It starts the day after what the gym already has
+ * (paid days or free trial), or today if both have run out. Returns the new paid-until date.
+ */
+function extendPaid(db, gym, cfg, months, today = todayIST()) {
+  const covered = [gym.paid_until || '', trialEnd(gym, cfg)].sort().pop();
+  const from = covered >= today ? addDays(covered, 1) : today;
+  const until = addDays(addMonths(from, months), -1);
+  db.prepare('UPDATE gyms SET paid_until = ? WHERE id = ?').run(until, gym.id);
+  return until;
+}
+
+/**
+ * Credit a one-time order once Cashfree says it is paid (from the return page or the webhook, whichever
+ * comes first). Safe to call twice: the second call changes nothing. Returns a short description.
+ */
+function applyOrderPaid(db, cfg, orderId, { amount, paymentId = null } = {}, today = todayIST()) {
+  const order = db.prepare('SELECT * FROM billing_orders WHERE order_id = ?').get(String(orderId || ''));
+  if (!order) return 'ignored: unknown order';
+  if (order.status === 'PAID') return `order ${order.order_id} already credited`;
+  if (!(Number(amount) >= order.amount)) return `ignored: order ${order.order_id} paid ${amount}, expected ${order.amount}`;
+  const gym = db.prepare('SELECT * FROM gyms WHERE id = ?').get(order.gym_id);
+  if (!gym) return 'ignored: gym deleted';
+  let until = null;
+  db.exec('BEGIN');
+  try {
+    // Mark first, inside the transaction, so a webhook and the return page arriving together credit it once.
+    const r = db.prepare("UPDATE billing_orders SET status = 'PAID', payment_id = ?, paid_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE order_id = ? AND status != 'PAID'")
+      .run(paymentId ? String(paymentId) : null, order.order_id);
+    if (r.changes) {
+      until = extendPaid(db, gym, cfg, order.months, today);
+      db.prepare('INSERT INTO billing_events (gym_id, type, subscription_id, status, amount, payment_id) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(gym.id, 'ORDER_PAID', order.order_id, 'SUCCESS', Number(amount), paymentId ? String(paymentId) : null);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return until ? `gym ${gym.id} paid until ${until} (order ${order.order_id})` : `order ${order.order_id} already credited`;
 }
 
 /** True when the webhook really came from Cashfree: base64(HMAC-SHA256(timestamp + raw body, secret)). */
@@ -156,6 +222,19 @@ function applyStatus(db, gym, status, cfg, today = todayIST()) {
 
 /** Handle one verified webhook. Returns a short description for the log. */
 function handleWebhook(db, cfg, payload, today = todayIST()) {
+  // One-time payments (Payment Gateway webhooks: PAYMENT_SUCCESS_WEBHOOK, PAYMENT_FAILED_WEBHOOK, ...).
+  const d = (payload && payload.data) || {};
+  if (d.order && d.order.order_id && d.payment) {
+    const type = String(payload.type || '');
+    if (type === 'PAYMENT_SUCCESS_WEBHOOK' && String(d.payment.payment_status).toUpperCase() === 'SUCCESS') {
+      return applyOrderPaid(db, cfg, d.order.order_id, { amount: d.payment.payment_amount ?? d.order.order_amount, paymentId: d.payment.cf_payment_id }, today);
+    }
+    const order = db.prepare('SELECT * FROM billing_orders WHERE order_id = ?').get(String(d.order.order_id));
+    if (order && order.status !== 'PAID') {
+      db.prepare('UPDATE billing_orders SET status = ? WHERE order_id = ?').run(String(d.payment.payment_status || type).slice(0, 30), order.order_id);
+    }
+    return `order ${d.order.order_id}: ${type} ${d.payment.payment_status || ''}`.trim();
+  }
   const ev = readEvent(payload);
   if (!ev.subscriptionId) return 'ignored: no subscription id';
   const gym = db.prepare('SELECT * FROM gyms WHERE sub_id = ?').get(ev.subscriptionId);
@@ -181,4 +260,5 @@ function handleWebhook(db, cfg, payload, today = todayIST()) {
 
 module.exports = {
   billingConfig, accessFor, trialEnd, createCashfree, subscriptionRequest, verifyWebhook, readEvent, applyStatus, handleWebhook,
+  orderRequest, extendPaid, applyOrderPaid,
 };

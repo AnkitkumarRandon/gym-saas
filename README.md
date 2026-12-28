@@ -97,7 +97,9 @@ After editing `.env`, run the install command again to restart the app.
 
 Each new gym gets a free trial (`TRIAL_DAYS`, 14 by default). On the **Subscription** page (More > Subscription) the owner taps *Start subscription*, approves UPI Autopay, a card or a bank mandate on Cashfree's page, and is charged `BILLING_PRICE` (₹699) every month from the day the trial ends. Access continues while the trial runs or the gym is paid up, plus `GRACE_DAYS` (3) after a missed payment. After that the owner sees only the Subscription page, though they can still download their member list. Owners can cancel there too. `/admin` shows paying gyms and monthly revenue.
 
-Set up once in the Cashfree dashboard (merchant.cashfree.com):
+**Until Cashfree approves Subscriptions (UPI Autopay) on your account**, leave `CASHFREE_AUTOPAY` off (the default). The Subscription page then shows *Pay ₹699 for 1 month* and *Pay ₹2,097 for 3 months*: a normal one-time Cashfree payment (UPI, card, net banking). Each payment adds its months after the gym's current paid period or trial. The app checks the order with Cashfree when the owner comes back, and the payment webhook credits it if they close the tab, never twice. For this you only need the Payment Gateway webhook: in the dashboard, Payment Gateway > Developers > Webhooks, add `https://<your domain>/webhooks/cashfree` with version 2025-01-01 and tick payment success, payment failed and user dropped. Once Subscriptions is approved, set `CASHFREE_AUTOPAY=on` and restart: the page then offers autopay first and the one-time payment below it.
+
+Set up once in the Cashfree dashboard (merchant.cashfree.com), for autopay:
 
 1. Activate **Subscriptions** (Payment Gateway > Subscriptions) on your account and finish KYC for production.
 2. Developers > API Keys: copy the **App ID** and **Secret Key** (test keys for sandbox first). Put them in `/var/www/gym-saas/.env` as `CASHFREE_APP_ID`, `CASHFREE_SECRET`, with `CASHFREE_ENV=sandbox`, then rerun the install command.

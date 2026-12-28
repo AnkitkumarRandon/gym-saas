@@ -228,6 +228,22 @@ const MIGRATIONS = [
       CREATE UNIQUE INDEX IF NOT EXISTS members_pay_token ON members(pay_token);
     `);
   },
+  (db) => {
+    // One-time Cashfree payments by gym owners (one row per checkout started).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS billing_orders (
+        order_id TEXT PRIMARY KEY,
+        gym_id INTEGER REFERENCES gyms(id) ON DELETE CASCADE,
+        months INTEGER NOT NULL,
+        amount INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        payment_id TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        paid_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS billing_orders_gym ON billing_orders(gym_id);
+    `);
+  },
 ];
 
 function migrate(db) {
