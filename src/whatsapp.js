@@ -12,7 +12,8 @@
  * the message is sent as plain text, which WhatsApp only delivers inside that 24-hour window.
  *
  * Template parameters (create the templates with exactly this many {{n}} variables, in this order):
- *   WHATSAPP_TEMPLATE_MEMBER_REMINDER  {{1}} member name, {{2}} gym name, {{3}} end date, {{4}} days left
+ *   WHATSAPP_TEMPLATE_MEMBER_REMINDER  {{1}} member name, {{2}} gym name, {{3}} end date, {{4}} days left,
+ *                                      {{5}} UPI pay link line (or "Please renew at the front desk.")
  *   WHATSAPP_TEMPLATE_OWNER_REMINDER   {{1}} owner name, {{2}} count, {{3}} member list
  *   WHATSAPP_TEMPLATE_BROADCAST        {{1}} gym name, {{2}} message text
  */
@@ -65,7 +66,7 @@ function createWhatsApp(cfg = process.env, { fetchImpl = globalThis.fetch, logge
       }
       : { messaging_product: 'whatsapp', to, type: 'text', text: { body: text, preview_url: false } };
 
-    const url = `https://graph.facebook.com/${cfg.WHATSAPP_API_VERSION || 'v21.0'}/${cfg.WHATSAPP_PHONE_NUMBER_ID}/messages`;
+    const url = `https://graph.facebook.com/${cfg.WHATSAPP_API_VERSION || 'v26.0'}/${cfg.WHATSAPP_PHONE_NUMBER_ID}/messages`;
     try {
       const res = await fetchImpl(url, {
         method: 'POST',
