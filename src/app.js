@@ -144,6 +144,26 @@ function createApp({
     res.redirect(303, '/billing');
   });
 
+  // Cashfree sends the owner back here after a one-time payment. We ask Cashfree whether the order is paid.
+  app.all('/billing/paid', async (req, res) => {
+    const orderId = String(req.query.order_id || '');
+    const order = orderId && db.prepare('SELECT * FROM billing_orders WHERE order_id = ?').get(orderId);
+    if (order && cf) {
+      try {
+        const o = await cf.getOrder(orderId);
+        if (o.order_status === 'PAID') {
+          logger.log(`[cashfree] ${billing.applyOrderPaid(db, billingCfg, orderId, { amount: o.order_amount }, today())}`);
+          req.session.flash = { text: t('en', 'bill_paid'), type: 'ok' };
+        } else {
+          req.session.flash = { text: t('en', 'bill_not_paid'), type: 'error' };
+        }
+      } catch (e) {
+        logger.error('[cashfree] could not read order', e.message);
+      }
+    }
+    res.redirect(303, '/billing');
+  });
+
   // Access: while billing is on, a gym whose trial and paid period have both ended only sees the billing page.
   app.use((req, res, next) => {
     req.bill = req.gym ? billing.accessFor(req.gym, billingCfg, today()) : null;
@@ -1024,11 +1044,40 @@ function createApp({
   app.get('/billing', auth, (req, res) => {
     render(req, res, t(req.L, 'bill_title'), V.billingPage({
       L: req.L, csrf: req.session.csrf, bill: req.bill, gym: req.gym, price: billingCfg.price, enabled: billingCfg.enabled,
+      autopay: billingCfg.autopay,
     }));
   });
 
-  app.post('/billing/start', auth, limit(limits.forgot, tooMany, (req) => `bill${req.gym.id}`), async (req, res) => {
+  // One-time payment for 1 (or 3) months, while autopay is off or for owners who prefer it.
+  app.post('/billing/pay', auth, limit(limits.forgot, tooMany, (req) => `pay${req.gym.id}`), async (req, res) => {
     if (!cf) return res.redirect('/billing');
+    const gym = req.gym;
+    const months = String(req.body.months) === '3' ? 3 : 1;
+    const base = appUrl || `${req.protocol}://${req.get('host')}`;
+    const orderId = `gd${gym.id}_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+    let order;
+    try {
+      order = await cf.createOrder(billing.orderRequest(gym, billingCfg, { appUrl: base, orderId, months }));
+    } catch (e) {
+      logger.error('[cashfree] create order failed', e.message);
+      flash(req, t(req.L, 'bill_error'), 'error');
+      return res.redirect('/billing');
+    }
+    db.prepare('INSERT INTO billing_orders (order_id, gym_id, months, amount) VALUES (?, ?, ?, ?)')
+      .run(orderId, gym.id, months, billingCfg.price * months);
+    logger.log(`[cashfree] order ${orderId} for gym ${gym.id}: ${months} month(s)`);
+    res.set('Content-Security-Policy', [
+      "default-src 'self'", "img-src 'self' data: https:", "style-src 'self' 'unsafe-inline'",
+      "script-src 'self' https://sdk.cashfree.com", "connect-src 'self' https://*.cashfree.com",
+      "frame-src https://*.cashfree.com", "form-action 'self' https://*.cashfree.com", "frame-ancestors 'none'", "base-uri 'none'",
+    ].join('; '));
+    return render(req, res, t(req.L, 'bill_title'), V.checkoutPage({
+      L: req.L, sessionId: order.payment_session_id, production: billingCfg.production, kind: 'order',
+    }), 200, html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=2" defer></script>`);
+  });
+
+  app.post('/billing/start', auth, limit(limits.forgot, tooMany, (req) => `bill${req.gym.id}`), async (req, res) => {
+    if (!cf || !billingCfg.autopay) return res.redirect('/billing');
     const gym = req.gym;
     // A second subscription would mean a second monthly charge, and its payments wouldn't be matched to the gym.
     if (['ACTIVE', 'BANK_APPROVAL_PENDING', 'ON_HOLD'].includes(gym.sub_status)) {
@@ -1053,8 +1102,8 @@ function createApp({
       "frame-src https://*.cashfree.com", "form-action 'self' https://*.cashfree.com", "frame-ancestors 'none'", "base-uri 'none'",
     ].join('; '));
     return render(req, res, t(req.L, 'bill_title'), V.checkoutPage({
-      L: req.L, sessionId: sub.subscription_session_id, production: billingCfg.production,
-    }), 200, html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=1" defer></script>`);
+      L: req.L, sessionId: sub.subscription_session_id, production: billingCfg.production, kind: 'subscription',
+    }), 200, html`<script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script><script src="/static/checkout.js?v=2" defer></script>`);
   });
 
   app.post('/billing/cancel', auth, async (req, res) => {
@@ -1162,13 +1211,9 @@ function createApp({
       flash(req, 'Check the months (1 to 24) and the amount.', 'error');
       return res.redirect(`/admin/gyms/${g.id}`);
     }
-    const tday = today();
-    // The paid period starts after whatever the gym already has (paid days or free trial), else today.
-    const covered = [g.paid_until || '', billing.trialEnd(g, billingCfg)].sort().pop();
-    const from = covered >= tday ? addDays(covered, 1) : tday;
-    const until = addDays(addMonths(from, months), -1);
+    let until;
     tx(db, () => {
-      db.prepare('UPDATE gyms SET paid_until = ? WHERE id = ?').run(until, g.id);
+      until = billing.extendPaid(db, g, billingCfg, months, today());
       db.prepare('INSERT INTO billing_events (gym_id, type, status, amount, payment_id) VALUES (?, ?, ?, ?, ?)')
         .run(g.id, 'MANUAL_PAYMENT', String(req.body.note || '').trim().slice(0, 80) || 'manual', amount, null);
     });

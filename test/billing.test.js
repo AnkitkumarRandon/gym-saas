@@ -14,7 +14,7 @@ const { adminSetupToken } = require('../src/admins');
 
 const quiet = { log() {}, error() {} };
 const cfg = B.billingConfig({
-  CASHFREE_APP_ID: 'app', CASHFREE_SECRET: 'secret', CASHFREE_ENV: 'sandbox', BILLING_PRICE: '699', TRIAL_DAYS: '14', GRACE_DAYS: '3',
+  CASHFREE_APP_ID: 'app', CASHFREE_SECRET: 'secret', CASHFREE_ENV: 'sandbox', BILLING_PRICE: '699', TRIAL_DAYS: '14', GRACE_DAYS: '3', CASHFREE_AUTOPAY: 'on',
 });
 
 test('access: trial, paid, grace, locked, and billing off', () => {

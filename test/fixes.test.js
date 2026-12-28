@@ -79,7 +79,7 @@ test('an expired membership cannot be paused (it would give free days on resume)
 });
 
 test('autopay cannot be started twice for the same gym', async (t) => {
-  const cfg = B.billingConfig({ CASHFREE_APP_ID: 'app', CASHFREE_SECRET: 'secret' });
+  const cfg = B.billingConfig({ CASHFREE_APP_ID: 'app', CASHFREE_SECRET: 'secret', CASHFREE_AUTOPAY: 'on' });
   let created = 0;
   const cashfree = {
     createSubscription: async () => { created += 1; return { subscription_session_id: 's1', subscription_status: 'INITIALIZED' }; },

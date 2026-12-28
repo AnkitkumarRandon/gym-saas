@@ -816,7 +816,7 @@ function settingsPage({
 }
 
 function billingPage({
-  L, csrf, bill, gym, price, enabled,
+  L, csrf, bill, gym, price, enabled, autopay = false,
 }) {
   const hidden = html`<input type="hidden" name="_csrf" value="${csrf}">`;
   const st = gym.sub_status || '';
@@ -834,21 +834,28 @@ function billingPage({
   <h1 class="page-title">${t(L, 'bill_title')}</h1>
   <section class="price-card">
     <div class="price">${inr(price)}<span>/month</span></div>
-    <p>${t(L, 'bill_sub')}</p>
+    <p>${t(L, autopay ? 'bill_sub' : 'bill_sub_once')}</p>
   </section>
   <p class="bill-line ${bill.state || ''}">${line}</p>
   ${enabled && st ? html`<p class="muted small">${t(L, 'bill_status', { status: st.replace(/_/g, ' ').toLowerCase() })}</p>` : ''}
-  ${enabled && bill.state === 'trial' && !running ? html`<p class="muted">${t(L, 'bill_trial_cta')}</p>` : ''}
-  ${enabled && !running ? html`<form method="post" action="/billing/start">${hidden}<button class="btn big plate wide">${t(L, 'bill_start')}</button></form>` : ''}
+  ${enabled && autopay && bill.state === 'trial' && !running ? html`<p class="muted">${t(L, 'bill_trial_cta')}</p>` : ''}
+  ${enabled && autopay && !running ? html`<form method="post" action="/billing/start">${hidden}<button class="btn big plate wide">${t(L, 'bill_start')}</button></form>` : ''}
+  ${enabled && !running ? html`
+  ${autopay ? html`<p class="muted small">${t(L, 'bill_or_once')}</p>` : bill.state === 'trial' ? html`<p class="muted">${t(L, 'bill_once_trial')}</p>` : ''}
+  <form method="post" action="/billing/pay">${hidden}<input type="hidden" name="months" value="1"><button class="btn big ${autopay ? 'ghost' : 'plate'} wide">${t(L, 'bill_pay_1', { price: inr(price) })}</button></form>
+  <form method="post" action="/billing/pay">${hidden}<input type="hidden" name="months" value="3"><button class="btn ghost wide">${t(L, 'bill_pay_3', { price: inr(price * 3) })}</button></form>
+  <p class="muted small">${t(L, 'bill_once_note')}</p>` : ''}
   ${enabled && running ? html`<form method="post" action="/billing/cancel" class="danger-zone" data-confirm="${t(L, 'bill_cancel_confirm')}">${hidden}<button class="link danger">${t(L, 'bill_cancel')}</button></form>` : ''}
   </div>`;
 }
 
-function checkoutPage({ L, sessionId, production }) {
+function checkoutPage({
+  L, sessionId, production, kind = 'subscription',
+}) {
   return html`
-  <div class="narrow center checkout" data-cf-session="${sessionId}" data-cf-mode="${production ? 'production' : 'sandbox'}">
+  <div class="narrow center checkout" data-cf-session="${sessionId}" data-cf-kind="${kind}" data-cf-mode="${production ? 'production' : 'sandbox'}">
     <h1>${t(L, 'bill_title')}</h1>
-    <p>${t(L, 'bill_redirect')}</p>
+    <p>${t(L, kind === 'order' ? 'bill_redirect_once' : 'bill_redirect')}</p>
     <p class="muted small">${t(L, 'bill_redirect_fallback')}</p>
     <button class="btn big plate" data-cf-open>${t(L, 'bill_open')}</button>
     <p class="error-text small" data-cf-error></p>

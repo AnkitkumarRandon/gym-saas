@@ -90,6 +90,14 @@ const en = {
   nav_billing: 'Subscription',
   bill_title: 'Your subscription', bill_price: '{price} a month', bill_sub: 'Everything in GymDesk for your gym: members, reminders, broadcasts and check-ins. Pay monthly by UPI Autopay, card or bank mandate. Cancel any time.',
   bill_off: 'Payments are not switched on yet, so your gym has full access for now.',
+  bill_sub_once: 'Everything in GymDesk for your gym: members, reminders, broadcasts and check-ins. Pay by UPI, card or net banking. No autopay: you pay again when your month ends.',
+  bill_once_trial: 'Pay now and your paid month starts when your free trial ends, so you lose no trial days.',
+  bill_pay_1: 'Pay {price} for 1 month', bill_pay_3: 'Pay {price} for 3 months',
+  bill_or_once: 'Or pay once, without autopay:',
+  bill_once_note: 'Each payment adds to the end of your current paid period or trial.',
+  bill_redirect_once: 'Opening Cashfree to pay…',
+  bill_paid: 'Payment received. Thank you!',
+  bill_not_paid: 'Cashfree has not confirmed this payment yet. If money left your account, your month is added as soon as Cashfree confirms it. Otherwise you can try again.',
   bill_trial: 'Your free trial ends on {date} ({n} days left).', bill_trial_cta: 'Set up autopay now and your first payment is taken when the trial ends.',
   bill_active: 'Your subscription is active. You are paid up until {date}.',
   bill_grace: 'Your payment is due. You can keep using GymDesk until {date}.',
@@ -102,7 +110,7 @@ const en = {
   bill_cancelled: 'Your subscription is cancelled. You keep access until {date}.',
   bill_error: 'Cashfree could not start the payment just now. Please try again in a minute.',
   bill_redirect: 'Opening Cashfree to set up autopay…', bill_redirect_fallback: 'If nothing opens, tap the button below.', bill_open: 'Open Cashfree',
-  bill_banner_trial: 'Free trial: {n} days left.', bill_banner_grace: 'Payment due.', bill_banner_cta: 'Set up autopay',
+  bill_banner_trial: 'Free trial: {n} days left.', bill_banner_grace: 'Payment due.', bill_banner_cta: 'Pay now',
 
   // simpler screens
   cta_start: 'Start free for {n} days', hero_note: 'Then {price} a month. No card needed to start.',
