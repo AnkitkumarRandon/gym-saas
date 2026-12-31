@@ -168,7 +168,7 @@ function createApp({
   app.use((req, res, next) => {
     req.bill = req.gym ? billing.accessFor(req.gym, billingCfg, today()) : null;
     if (!req.gym || req.bill.access) return next();
-    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/healthz', '/photos/', '/admin', '/pay'];
+    const open = ['/billing', '/logout', '/members.csv', '/terms', '/privacy', '/refund', '/contact', '/healthz', '/photos/', '/admin', '/pay'];
     if (open.some((pfx) => req.path === pfx || req.path.startsWith(`${pfx}/`) || (pfx.endsWith('/') && req.path.startsWith(pfx)))) return next();
     return res.redirect('/billing');
   });
@@ -243,6 +243,8 @@ function createApp({
 
   app.get('/terms', (req, res) => render(req, res, t(req.L, 'footer_terms'), V.legalPage({ title: 'Terms of Service', body: legal.terms() })));
   app.get('/privacy', (req, res) => render(req, res, t(req.L, 'footer_privacy'), V.legalPage({ title: 'Privacy Policy', body: legal.privacy() })));
+  app.get('/refund', (req, res) => render(req, res, t(req.L, 'footer_refund'), V.legalPage({ title: 'Refund and Cancellation Policy', body: legal.refund() })));
+  app.get('/contact', (req, res) => render(req, res, t(req.L, 'footer_contact'), V.legalPage({ title: 'Contact us', body: legal.contact() })));
 
   app.get('/signup', (req, res) => (req.gym ? res.redirect('/dashboard')
     : render(req, res, t(req.L, 'signup_title'), V.signupPage({ L: req.L, csrf: req.session.csrf }))));

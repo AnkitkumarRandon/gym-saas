@@ -151,9 +151,10 @@ ${gym ? html`
   <nav>
   <a href="/terms">${t(L, 'footer_terms')}</a>
   <a href="/privacy">${t(L, 'footer_privacy')}</a>
-  ${process.env.CONTACT_EMAIL ? html`<a href="mailto:${process.env.CONTACT_EMAIL}">${t(L, 'footer_contact')}</a>` : ''}
+  <a href="/refund">${t(L, 'footer_refund')}</a>
+  <a href="/contact">${t(L, 'footer_contact')}</a>
   </nav>
-  <span>© ${new Date().getFullYear()} ${brandName()}</span>
+  <span>© ${new Date().getFullYear()} ${brandName()}${process.env.BUSINESS_NAME ? `, a product of ${process.env.BUSINESS_NAME}` : ''}</span>
 </footer>`}
 </body>
 </html>`;
