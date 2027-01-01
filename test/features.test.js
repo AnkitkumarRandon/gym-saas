@@ -151,3 +151,30 @@ test('broadcasts are capped per gym per month, counting messages still being sen
   assert.equal(db.prepare("SELECT COUNT(*) c FROM messages WHERE kind = 'broadcast'").get().c, 2);
   assert.match(await (await c.go('/broadcast')).text(), /1 of 3 broadcast messages left/);
 });
+
+test('install app: root service worker that caches nothing, manifest scope, hidden install button', async (t) => {
+  const { client } = start(t);
+  const owner = client();
+  const sw = await owner.go('/sw.js');
+  assert.equal(sw.status, 200);
+  assert.match(sw.headers.get('content-type'), /javascript/);
+  assert.equal(sw.headers.get('cache-control'), 'no-cache');
+  const swText = await sw.text();
+  assert.match(swText, /req\.mode !== 'navigate' \|\| req\.method !== 'GET'/);
+  assert.doesNotMatch(swText, /caches\./);
+
+  const manifest = await (await owner.go('/static/manifest.webmanifest')).json();
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.start_url, '/dashboard');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some((i) => i.sizes === '512x512'));
+
+  await owner.signup('install@example.com');
+  const home = await (await owner.go('/dashboard')).text();
+  assert.match(home, /<div class="install-card card" data-install-card hidden>/);
+  assert.match(home, /data-install-ios/);
+  const more = await (await owner.go('/settings')).text();
+  assert.match(more, /<li data-install-row hidden><button type="button" data-install-btn>/);
+  // Public pages don't offer it.
+  assert.doesNotMatch(await (await client().go('/')).text(), /data-install-card/);
+});

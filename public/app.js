@@ -154,3 +154,59 @@ document.addEventListener('change', (e) => {
     }
   }
 })();
+
+// Install app. Android and desktop Chrome fire beforeinstallprompt once the app can be installed; the button
+// then opens the browser's own install prompt. iPhone and iPad have no prompt, so the button shows the
+// Share > Add to Home Screen steps. Nothing shows when the app is already open from the home screen.
+(() => {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+  }
+  if (standalone) return;
+  const ua = navigator.userAgent || '';
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const card = document.querySelector('[data-install-card]');
+  const row = document.querySelector('[data-install-row]');
+  const help = document.querySelector('[data-install-ios]');
+  const LATER = 'gymdesk-install-later';
+  let deferred = null;
+
+  const later = () => { try { return Number(localStorage.getItem(LATER) || 0) > Date.now(); } catch { return false; } };
+  const show = () => {
+    if (row) row.hidden = false;
+    if (card && !later()) card.hidden = false;
+  };
+  const hide = () => {
+    if (row) row.hidden = true;
+    if (card) card.hidden = true;
+  };
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferred = e;
+    show();
+  });
+  window.addEventListener('appinstalled', () => { deferred = null; hide(); });
+  if (ios && help) show();
+
+  document.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-install-btn]')) {
+      if (deferred) {
+        const prompt = deferred;
+        deferred = null;
+        prompt.prompt();
+        const choice = await prompt.userChoice.catch(() => null);
+        if (choice && choice.outcome === 'accepted') hide();
+      } else if (ios && help && help.showModal) {
+        help.showModal();
+      }
+    } else if (e.target.closest('[data-install-later]')) {
+      // Hide the Home card for a week; the Install app row stays in More.
+      try { localStorage.setItem(LATER, String(Date.now() + 7 * 24 * 3600 * 1000)); } catch { /* private mode */ }
+      if (card) card.hidden = true;
+    } else if (e.target.closest('[data-install-close]') && help) {
+      help.close();
+    }
+  });
+})();
