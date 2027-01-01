@@ -22,7 +22,7 @@ const en = {
   faq1_q: 'Do I need to install anything?', faq1_a: 'No. It works in the phone browser. You can add it to your home screen like an app.',
   faq2_q: 'Is my members\' data safe?', faq2_a: 'Each gym sees only its own members. Photos are compressed and stored on our server, and backups run every day.',
   faq3_q: 'Which devices does it work on?', faq3_a: 'Any Android phone, iPhone, tablet, laptop or desktop with an up-to-date browser. The same account works on all of them.',
-  footer_terms: 'Terms', footer_privacy: 'Privacy', footer_contact: 'Contact',
+  footer_terms: 'Terms', footer_privacy: 'Privacy', footer_refund: 'Refunds', footer_contact: 'Contact',
   // auth
   signup_title: 'Create your gym', gym_name: 'Gym name', city: 'City', your_name: 'Your name',
   your_whatsapp: 'Your WhatsApp number', email: 'Email', password: 'Password', password_hint: 'At least 8 characters',

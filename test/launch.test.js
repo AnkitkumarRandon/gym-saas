@@ -117,6 +117,8 @@ test('CSV export, English only, security headers, legal and error pages', async 
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal((await c.go('/privacy')).status, 200);
+  assert.equal((await c.go('/refund')).status, 200);
+  assert.equal((await c.go('/contact')).status, 200);
   assert.equal((await c.go('/nope')).status, 404);
   assert.equal((await c.go('/admin')).headers.get('location'), '/admin/login', 'gym owners are not admins');
   assert.equal((await c.go('/healthz')).status, 200);
@@ -252,4 +254,26 @@ test('simple screens: welcome when empty, Renewals with one-tap renew, image spo
   const spots = await (await out.go('/?slots=1')).text();
   assert.match(spots, /IMAGE: Gym owner at the front desk/);
   assert.match(spots, /public\/photos\/hero\.jpg/);
+});
+
+test('policy pages: refund and contact exist, and no [blank] shows when details are missing or set', async () => {
+  const { biz, terms, privacy, refund, contact } = require('../src/legal');
+  const keys = ['BUSINESS_NAME', 'BUSINESS_ADDRESS', 'CONTACT_EMAIL', 'BUSINESS_PHONE', 'BUSINESS_CITY', 'HOSTING_LOCATION'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    keys.forEach((k) => delete process.env[k]);
+    for (const page of [terms, privacy, refund, contact]) assert.doesNotMatch(String(page()), /\[[a-z ]+\]/, 'no placeholder text');
+    assert.match(String(refund()), /Cancelling/);
+    Object.assign(process.env, {
+      BUSINESS_NAME: 'ACME SOFT', BUSINESS_ADDRESS: '12 Main Road, Lucknow', CONTACT_EMAIL: 'help@example.com',
+      BUSINESS_PHONE: '+91 90000 00000', BUSINESS_CITY: 'Lucknow', HOSTING_LOCATION: 'India',
+    });
+    assert.equal(biz().name, 'GymDesk, a product of ACME SOFT');
+    const c = String(contact());
+    assert.match(c, /ACME SOFT/); assert.match(c, /12 Main Road, Lucknow/); assert.match(c, /mailto:help@example.com/); assert.match(c, /tel:\+919000000000/);
+    assert.match(String(terms()), /Courts at Lucknow/);
+    assert.match(String(privacy()), /servers in India/);
+  } finally {
+    keys.forEach((k) => (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])));
+  }
 });
