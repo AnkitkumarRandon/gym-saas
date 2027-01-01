@@ -59,6 +59,11 @@ function createApp({
   app.disable('x-powered-by');
 
   app.use(securityHeaders);
+  // Service worker at the root so it covers the whole app. It caches nothing (see public/sw.js).
+  app.get('/sw.js', (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'sw.js'));
+  });
   app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '7d' }));
   app.use(express.urlencoded({ extended: false, limit: '100kb', parameterLimit: 300 }));
   app.use(cookieSession({

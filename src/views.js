@@ -118,8 +118,8 @@ function layout({
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="preload" href="/static/fonts/mukta-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/teko-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=23">
-<script src="/static/app.js?v=9" defer></script>
+<link rel="stylesheet" href="/static/style.css?v=24">
+<script src="/static/app.js?v=10" defer></script>
 ${headExtra}
 </head>
 <body class="${gym ? 'app' : 'site'}">
@@ -135,6 +135,7 @@ ${trial ? html`<a class="trial-bar ${bill.state}" href="/billing">${icon('bolt')
 ${flash ? html`<div class="flash ${flash.type}" role="status">${flash.text}</div>` : ''}
 ${body}
 </main>
+${gym ? installDialog(L) : ''}
 ${gym ? html`
 <nav class="tabbar" aria-label="Main">
   <a class="side-brand" href="/dashboard"><span class="brand-mark">${icon('dumbbell')}</span><span>${gym.name}</span></a>
@@ -387,6 +388,30 @@ function renewalsPanel(L, {
   </section>`;
 }
 
+// Install app: hidden until public/app.js sees that the browser can install it (Android, desktop Chrome)
+// or that this is an iPhone or iPad, where it shows the Add to Home Screen steps. Never shown once installed.
+function installCard(L) {
+  return html`<div class="install-card card" data-install-card hidden>
+    <span class="install-mark">${icon('download')}</span>
+    <div class="install-text"><b>${t(L, 'install_title', { brand: brandName() })}</b><span class="small muted">${t(L, 'install_sub')}</span></div>
+    <div class="install-actions"><button type="button" class="btn small" data-install-btn>${t(L, 'install_cta')}</button>
+    <button type="button" class="btn small ghost" data-install-later>${t(L, 'install_later')}</button></div>
+  </div>`;
+}
+
+function installDialog(L) {
+  const b = { brand: brandName() };
+  return html`<dialog class="install-help" data-install-ios aria-label="${t(L, 'install_ios_title', b)}">
+    <h2>${t(L, 'install_ios_title', b)}</h2>
+    <ol class="steps small-steps">
+      <li><b>1</b><span>${t(L, 'install_ios_1')}</span></li>
+      <li><b>2</b><span>${t(L, 'install_ios_2')}</span></li>
+      <li><b>3</b><span>${t(L, 'install_ios_3', b)}</span></li>
+    </ol>
+    <button type="button" class="btn wide" data-install-close>${t(L, 'install_ok')}</button>
+  </dialog>`;
+}
+
 function dashboard({
   L, gym, today, stats, ending, expired, checkedIn, plans, csrf, total, dues = { amount: 0, count: 0 }, waLive = false,
   buckets = null, due = 'd3', away = null, requests = 0,
@@ -394,6 +419,7 @@ function dashboard({
   const days = gym.reminder_days;
   if (!total) {
     return html`
+    ${installCard(L)}
     <section class="welcome">
       <span class="welcome-mark">${icon('dumbbell')}</span>
       <h1>${t(L, 'welcome_title', { name: gym.owner_name })}</h1>
@@ -411,6 +437,7 @@ function dashboard({
   const stat = (key, n, label) => html`<a class="stat ${key}" href="/members?state=${key}"><b>${n}</b><span>${label}</span></a>`;
   const remind = (m) => (waLive ? '' : html`<a class="btn small wa icon-only" href="${waRemindLink(gym, m, today)}" target="_blank" rel="noopener" aria-label="${t(L, 'wa_remind')}: ${m.name}" title="${t(L, 'wa_remind')}">${icon('wa')}</a>`);
   return html`
+  ${installCard(L)}
   <div class="hello">
     <div><p class="eyebrow">${dayLabel(today)}</p><h1 class="page-title">${t(L, 'hello', { name: gym.owner_name })}</h1></div>
     <a class="btn small dark" href="/checkin">${icon('checkin')}<span>${t(L, 'quick_checkin')}</span></a>
@@ -745,6 +772,7 @@ function settingsPage({
     <li><a href="/members/import">${icon('upload')}<span>${t(L, 'import_cta')}</span>${icon('next', 'ic chev')}</a></li>
     <li><a href="/messages">${icon('chat')}<span>${t(L, 'nav_messages')}</span>${icon('next', 'ic chev')}</a></li>
     <li><a href="/members.csv">${icon('download')}<span>${t(L, 'export_csv')}</span>${icon('next', 'ic chev')}</a></li>
+    <li data-install-row hidden><button type="button" data-install-btn>${icon('download')}<span>${t(L, 'install_cta')}</span>${icon('next', 'ic chev')}</button></li>
     ${isAdmin ? html`<li><a href="/admin">${icon('shield')}<span>Admin</span>${icon('next', 'ic chev')}</a></li>` : ''}
     <li><form method="post" action="/logout">${hidden}<button>${icon('logout')}<span>${t(L, 'logout')}</span></button></form></li>
   </ul>

@@ -601,3 +601,14 @@ details.more > summary > .ic { width: 20px; height: 20px; margin-right: 8px; col
 .pay-page { padding: 12px 16px 0; }
 .pay-page .price-card { margin: 14px 0; }
 .pay-page .btn.wide { width: 100%; }
+
+/* Install app card (Home) and the iPhone steps dialog */
+.install-card[hidden], [data-install-row][hidden] { display: none; }
+.install-card { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.install-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--ink); color: var(--on-ink); flex: none; }
+.install-mark .ic { width: 22px; height: 22px; }
+.install-text { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; }
+.install-actions { display: flex; gap: 8px; }
+.install-help { border: 0; border-radius: 20px; padding: 22px; width: min(420px, calc(100vw - 32px)); background: var(--surface); color: var(--text); }
+.install-help::backdrop { background: rgba(10, 10, 12, .6); }
+.install-help h2 { margin-top: 0; }
